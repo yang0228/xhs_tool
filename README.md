@@ -31,35 +31,92 @@ XHS Tool 是面向个人小红书内容创作的 Chrome 扩展，将「网页采
 
 滑动查看模板和配色，点选封面配图，再生成标题卡片和正文卡片。每页可单独下载 1080 × 1440 PNG。
 
-| 卡片模板 | 卡片配色 | 封面选图 |
-| --- | --- | --- |
-| <a href="docs/previews/card-studio.png"><img src="docs/previews/card-studio.png" alt="卡片模板缩略图和左右切换按钮" width="254"></a> | <a href="docs/previews/card-studio-palette.png"><img src="docs/previews/card-studio-palette.png" alt="卡片配色缩略图和左右切换按钮" width="254"></a> | <a href="docs/previews/card-studio-cover-picker.png"><img src="docs/previews/card-studio-cover-picker.png" alt="封面配图缩略图、无配图选项和生成预览按钮" width="254"></a> |
+<table>
+  <thead>
+    <tr>
+      <th align="center">卡片模板</th>
+      <th align="center">卡片配色</th>
+      <th align="center">封面选图</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center" valign="top"><a href="docs/previews/card-studio.png"><img src="docs/previews/card-studio.png" alt="卡片模板缩略图和左右切换按钮" width="223"></a></td>
+      <td align="center" valign="top"><a href="docs/previews/card-studio-palette.png"><img src="docs/previews/card-studio-palette.png" alt="卡片配色缩略图和左右切换按钮" width="223"></a></td>
+      <td align="center" valign="top"><a href="docs/previews/card-studio-cover-picker.png"><img src="docs/previews/card-studio-cover-picker.png" alt="封面配图缩略图、无配图选项和生成预览按钮" width="223"></a></td>
+    </tr>
+  </tbody>
+</table>
 
-| 标题卡片 | 正文卡片 |
-| --- | --- |
-| <a href="docs/previews/card-studio-cover.png"><img src="docs/previews/card-studio-cover.png" alt="标题卡片的配图、标题及下载按钮" width="254"></a> | <a href="docs/previews/card-studio-body.png"><img src="docs/previews/card-studio-body.png" alt="正文卡片的分段排版和下载按钮" width="254"></a> |
+<table>
+  <thead>
+    <tr>
+      <th align="center">标题卡片</th>
+      <th align="center">正文卡片</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center" valign="top"><a href="docs/previews/card-studio-cover.png"><img src="docs/previews/card-studio-cover.png" alt="标题卡片的配图、标题及下载按钮" width="348"></a></td>
+      <td align="center" valign="top"><a href="docs/previews/card-studio-body.png"><img src="docs/previews/card-studio-body.png" alt="正文卡片的分段排版和下载按钮" width="348"></a></td>
+    </tr>
+  </tbody>
+</table>
 
 ### 发布流程
 
 保存草稿后进入发布准备，可一键填入创作中心，也可复制文案或导出 ZIP。你在创作中心确认发布后，扩展核对回执并登记链接和时间。信息不足时可手动补录。
 
-| 一键填入创作中心 | 发布后自动登记 |
-| --- | --- |
-| <a href="docs/previews/publish-prepare.png"><img src="docs/previews/publish-prepare.png" alt="草稿预览中的一键填入创作中心与 ZIP 导出按钮" width="380"></a> | <a href="docs/previews/publish-recorded.png"><img src="docs/previews/publish-recorded.png" alt="发布已自动登记提示，以及生成的发布记录和笔记链接" width="380"></a> |
+<table>
+  <thead>
+    <tr>
+      <th align="center">一键填入创作中心</th>
+      <th align="center">发布后自动登记</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center" valign="top"><a href="docs/previews/publish-prepare.png"><img src="docs/previews/publish-prepare.png" alt="草稿预览中的一键填入创作中心与 ZIP 导出按钮" width="348"></a></td>
+      <td align="center" valign="top"><a href="docs/previews/publish-recorded.png"><img src="docs/previews/publish-recorded.png" alt="发布已自动登记提示，以及生成的发布记录和笔记链接" width="348"></a></td>
+    </tr>
+  </tbody>
+</table>
 
 ### 草稿与素材采集
 
-| 草稿标题与正文 | 三个采集入口 |
-| --- | --- |
-| <a href="docs/previews/editor.png"><img src="docs/previews/editor.png" alt="草稿编辑器的标题和正文输入区" width="380"></a> | <a href="docs/previews/collection.png"><img src="docs/previews/collection.png" alt="抓取当前页面内容、采集选中文字和手动粘贴三个入口" width="380"></a> |
+<table>
+  <thead>
+    <tr>
+      <th align="center">草稿标题与正文</th>
+      <th align="center">三个采集入口</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center" valign="top"><a href="docs/previews/editor.png"><img src="docs/previews/editor.png" alt="草稿编辑器的标题和正文输入区" width="348"></a></td>
+      <td align="center" valign="top"><a href="docs/previews/collection.png"><img src="docs/previews/collection.png" alt="抓取当前页面内容、采集选中文字和手动粘贴三个入口" width="348"></a></td>
+    </tr>
+  </tbody>
+</table>
 
 ### RAG 引用写作
 
 检索素材并核对来源片段，生成带引用编号的写作建议，再决定是否采用。
 
-| 检索到的素材片段 | 带引用编号的正文建议 |
-| --- | --- |
-| <a href="docs/previews/rag-sources.png"><img src="docs/previews/rag-sources.png" alt="检索到的素材片段及其来源编号" width="380"></a> | <a href="docs/previews/rag-cited-suggestion.png"><img src="docs/previews/rag-cited-suggestion.png" alt="带引用编号的正文建议和采用按钮" width="380"></a> |
+<table>
+  <thead>
+    <tr>
+      <th align="center">检索到的素材片段</th>
+      <th align="center">带引用编号的正文建议</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center" valign="top"><a href="docs/previews/rag-sources.png"><img src="docs/previews/rag-sources.png" alt="检索到的素材片段及其来源编号" width="348"></a></td>
+      <td align="center" valign="top"><a href="docs/previews/rag-cited-suggestion.png"><img src="docs/previews/rag-cited-suggestion.png" alt="带引用编号的正文建议和采用按钮" width="348"></a></td>
+    </tr>
+  </tbody>
+</table>
 
 ## 已实现
 

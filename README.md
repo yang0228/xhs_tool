@@ -31,9 +31,13 @@ XHS Tool 是面向个人小红书内容创作的 Chrome 扩展，将「网页采
 
 滑动查看模板和配色，点选封面配图，再生成标题卡片和正文卡片。每页可单独下载 1080 × 1440 PNG。
 
-| 模板、配色与封面选图 | 标题卡片 | 正文卡片 |
+| 卡片模板 | 卡片配色 | 封面选图 |
 | --- | --- | --- |
-| <a href="docs/previews/card-studio.png"><img src="docs/previews/card-studio.png" alt="卡片模板、配色及封面配图缩略图" width="254"></a> | <a href="docs/previews/card-studio-cover.png"><img src="docs/previews/card-studio-cover.png" alt="标题卡片的配图、标题及下载按钮" width="254"></a> | <a href="docs/previews/card-studio-body.png"><img src="docs/previews/card-studio-body.png" alt="正文卡片的分段排版和下载按钮" width="254"></a> |
+| <a href="docs/previews/card-studio.png"><img src="docs/previews/card-studio.png" alt="卡片模板缩略图和左右切换按钮" width="254"></a> | <a href="docs/previews/card-studio-palette.png"><img src="docs/previews/card-studio-palette.png" alt="卡片配色缩略图和左右切换按钮" width="254"></a> | <a href="docs/previews/card-studio-cover-picker.png"><img src="docs/previews/card-studio-cover-picker.png" alt="封面配图缩略图、无配图选项和生成预览按钮" width="254"></a> |
+
+| 标题卡片 | 正文卡片 |
+| --- | --- |
+| <a href="docs/previews/card-studio-cover.png"><img src="docs/previews/card-studio-cover.png" alt="标题卡片的配图、标题及下载按钮" width="254"></a> | <a href="docs/previews/card-studio-body.png"><img src="docs/previews/card-studio-body.png" alt="正文卡片的分段排版和下载按钮" width="254"></a> |
 
 ### 发布流程
 

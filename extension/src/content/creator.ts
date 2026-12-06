@@ -6,7 +6,12 @@ import {
   type CreatorMessage,
   type CreatorReply,
 } from "../shared/creator";
-type Job = { id: string; total: number; uploaded: number; pending?: number };
+import { CREATOR_SUCCESS_PATH, XHS_NOTE_ID } from "../shared/creatorPublication";
+
+type Job = {
+  id: string; total: number; uploaded: number; pending?: number;
+  filled?: { title: string; content: string; imageSources: string[] };
+};
 
 let job: Job | undefined;
 let running = false;
@@ -204,13 +209,73 @@ async function handle(message: CreatorMessage): Promise<number> {
   if (message.action === "prepare") return prepare(message);
   if (!job || job.id !== message.jobId) throw new Error("创作中心页面已刷新，请重新打开空白图文页。");
   if (message.action === "upload") return upload(job, message);
-  return fill(job, message.title, message.content);
+  const uploaded = await fill(job, message.title, message.content);
+  const imageSources = previews().map(previewSource);
+  if (imageSources.length === job.total && imageSources.every((source): source is string => !!source)) {
+    job.filled = { title: message.title, content: message.content, imageSources };
+  }
+  return uploaded;
 }
 
-chrome.runtime.onMessage.addListener((message: CreatorMessage, sender, respond: (reply: CreatorReply) => void) => {
-  if (message?.type !== "XHS_CREATOR_HANDOFF" ||
-      sender.id !== chrome.runtime.id ||
+let stopTracking: (() => void) | undefined;
+
+function trackPublication(jobId: string, filled: NonNullable<Job["filled"]>) {
+  const eventName = `xhs-publication:${jobId}`;
+  let noteId: string | undefined;
+  let reported = false;
+  let matchesDraft = false;
+  let published = false;
+  let fallback: number | undefined;
+  function onPublishClick(event: MouseEvent) {
+    if (!event.isTrusted || !(event.target instanceof Element)) return;
+    if (event.target.closest("button, [role='button']")?.textContent?.trim() !== "发布") return;
+    const editor = bodyEditor();
+    const images = previews();
+    matchesDraft = titleInput()?.value === filled.title && !!editor && matchesBody(editor, filled.content)
+      && images.length === filled.imageSources.length
+      && images.every((image, index) => uploadReady(image) && previewSource(image) === filled.imageSources[index]);
+  }
+  function report() {
+    if (reported) return;
+    reported = true;
+    stopTracking?.();
+    void chrome.runtime.sendMessage({ type: "XHS_CREATOR_PUBLISHED", jobId, noteId: matchesDraft ? noteId : undefined }).catch(() => {});
+  }
+  function onReceipt(event: Event) {
+    const candidate: unknown = (event as CustomEvent).detail;
+    if (typeof candidate !== "string" || !XHS_NOTE_ID.test(candidate)) return;
+    noteId = candidate;
+    if (published) report();
+  }
+  const observer = new MutationObserver(() => {
+    if (reported || location.pathname !== CREATOR_SUCCESS_PATH) return;
+    const title = firstVisible<HTMLElement>(".success-page .success-title")?.textContent?.trim();
+    if (title !== "发布成功" && !title?.startsWith("笔记发布成功，")) return;
+    published = true;
+    if (noteId || !matchesDraft) report();
+    else fallback ??= window.setTimeout(report, 500);
+  });
+  window.addEventListener(eventName, onReceipt);
+  document.addEventListener("click", onPublishClick, true);
+  observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  stopTracking = () => {
+    window.removeEventListener(eventName, onReceipt);
+    document.removeEventListener("click", onPublishClick, true);
+    window.clearTimeout(fallback);
+    observer.disconnect();
+  };
+}
+
+chrome.runtime.onMessage.addListener((message: CreatorMessage | { type: "XHS_TRACK_PUBLICATION"; jobId: string }, sender, respond: (reply: CreatorReply) => void) => {
+  if (sender.id !== chrome.runtime.id ||
       !sender.url?.startsWith(chrome.runtime.getURL(""))) return;
+  if (message?.type === "XHS_TRACK_PUBLICATION" && job?.id === message.jobId && job.filled) {
+    stopTracking?.();
+    trackPublication(message.jobId, job.filled);
+    respond({ ok: true, uploaded: job.uploaded });
+    return;
+  }
+  if (message?.type !== "XHS_CREATOR_HANDOFF") return;
   if (running) {
     respond({ ok: false, error: "创作中心正在处理，请稍后继续。", uploaded: job?.uploaded ?? 0 });
     return;

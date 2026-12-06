@@ -1,10 +1,17 @@
 /// <reference types="chrome" />
+import { recordCreatorPublication } from "./creatorPublication";
+import { creatorPublicationKey } from "../shared/creatorPublication";
 
 // Open side panel on extension icon click
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
 
 // Listen for messages from side panel and content scripts
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.type === "XHS_CREATOR_PUBLISHED") {
+    void recordCreatorPublication(message, sender)
+      .then(() => sendResponse(true), () => sendResponse(false));
+    return true;
+  }
   // Handle messages here as needed
   // For now, most communication is direct between sidepanel and content scripts
 
@@ -23,6 +30,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   return false;
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  // Let a successful receipt already in transit read its handoff before cleanup.
+  setTimeout(() => void chrome.storage.session.remove(creatorPublicationKey(tabId)).catch(() => {}), 1000);
 });
 
 // On install, set default settings

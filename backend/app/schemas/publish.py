@@ -42,6 +42,7 @@ class PublicationRecordCreate(BaseModel):
     snapshot: Optional[EncryptedEnvelope] = None
     template_id: Optional[CardTemplateId] = None
     published_at: Optional[datetime] = None
+    automatic: bool = False
 
     @field_validator('published_at')
     @classmethod
@@ -54,6 +55,8 @@ class PublicationRecordCreate(BaseModel):
     def snapshot_version(self):
         if self.snapshot is not None and self.expected_version is None:
             raise ValueError('Snapshot requires the saved draft version')
+        if self.automatic and (self.snapshot is None or self.published_at is None):
+            raise ValueError('Automatic recording requires a snapshot and the platform publication time')
         return self
 
     @field_validator('xhs_post_url')

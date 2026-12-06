@@ -6,7 +6,7 @@ import type {
   PublishedPost,
 } from "../../shared/types";
 import { apiGet, apiPost, type ApiIdentity } from "../lib/api";
-import { decodeDraft, type DraftDocument } from "../lib/drafts";
+import { decodeDraft, recoveryScope, type DraftDocument } from "../lib/drafts";
 import { EmptyState, ErrorNotice, PageHeading } from "../components/UI";
 import { useAppStore } from "../stores/appStore";
 import Analytics from "./Analytics";
@@ -28,6 +28,13 @@ import {
   validatePublication,
 } from "../lib/publication";
 import { readSettings } from "../lib/settings";
+import { observeCreatorPublication } from "../lib/observeCreatorPublication";
+import {
+  creatorPublicationKey,
+  creatorPublicationResultKey,
+  type CreatorPublication,
+  type CreatorPublicationResult,
+} from "../../shared/creatorPublication";
 
 export default function Publish() {
   const [params, setParams] = useSearchParams();
@@ -56,10 +63,52 @@ export default function Publish() {
   const [filling, setFilling] = useState(false);
   const [filledTabId, setFilledTabId] = useState<number | null>(null);
   const [creatorProgress, setCreatorProgress] = useState("");
+  const [creatorResult, setCreatorResult] = useState<CreatorPublicationResult>();
+  const publicationUrlEdited = useRef(false);
+  const publicationTimeEdited = useRef(false);
   const creatorJob = useRef<CreatorHandoff | null>(null);
   const fillAttempt = useRef<number | null>(null);
   const operation = useRef(0);
   const addToast = useAppStore((s) => s.addToast);
+  useEffect(() => {
+    publicationUrlEdited.current = false;
+    publicationTimeEdited.current = false;
+    setUrl("");
+    setPublishedAt(localDateTime());
+    setCreatorResult(undefined);
+  }, [draftId]);
+  useEffect(() => {
+    if (!draftId || !identity || !chrome.storage.session) return;
+    let active = true;
+    let key: string | undefined;
+    function show(result?: CreatorPublicationResult) {
+      if (!active) return;
+      setCreatorResult(result);
+      if (!result) return;
+      if (result.state === "recorded") {
+        setRevision((value) => value + 1);
+        setReload((value) => value + 1);
+      } else if (result.url && result.state === "manual" && !publicationUrlEdited.current) {
+        setUrl(result.url);
+        if (!publicationTimeEdited.current) {
+          setPublishedAt(result.publishedAt ? localDateTime(new Date(result.publishedAt)) : "");
+        }
+      }
+    }
+    function onChanged(changes: Record<string, chrome.storage.StorageChange>, area: string) {
+      if (area === "session" && key && changes[key]) show(changes[key].newValue as CreatorPublicationResult);
+    }
+    chrome.storage.onChanged.addListener(onChanged);
+    void recoveryScope(identity).then(async (scope) => {
+      if (!active) return;
+      key = creatorPublicationResultKey(scope, draftId);
+      show((await chrome.storage.session.get(key))[key] as CreatorPublicationResult | undefined);
+    }).catch(() => {});
+    return () => {
+      active = false;
+      chrome.storage.onChanged.removeListener(onChanged);
+    };
+  }, [draftId, identity?.backendUrl, identity?.apiKey]);
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
@@ -244,9 +293,39 @@ export default function Publish() {
           setCreatorProgress(`已上传 ${uploaded}/${total} 张，正在填入创作中心…`);
       });
       if (current !== operation.current) return;
+      let tracking = false;
+      if (identity) {
+        const key = creatorPublicationKey(job.tabId);
+        let resultKey: string | undefined;
+        try {
+          const tracked: CreatorPublication = {
+            tabId: job.tabId, jobId: job.jobId, draftId, version: recordVersion,
+            scope: await recoveryScope(identity),
+            snapshot: await encodePublicationSnapshot(frozen, recordVersion),
+            templateId: frozen.context?.cards?.template, startedAt: Date.now(),
+          };
+          await checkCurrent();
+          resultKey = creatorPublicationResultKey(tracked.scope, draftId);
+          if (!publicationUrlEdited.current) setUrl("");
+          if (!publicationTimeEdited.current) setPublishedAt(localDateTime());
+          await chrome.storage.session.set({
+            [key]: tracked,
+            [resultKey]: { jobId: job.jobId, state: "waiting" } satisfies CreatorPublicationResult,
+          });
+          const reply = await chrome.tabs.sendMessage(job.tabId, { type: "XHS_TRACK_PUBLICATION", jobId: job.jobId }, { frameId: 0 });
+          if (!reply?.ok) throw new Error("无法观察发布结果");
+          const [injected] = await chrome.scripting.executeScript({
+            target: { tabId: job.tabId }, world: "MAIN", func: observeCreatorPublication,
+            args: [`xhs-publication:${job.jobId}`],
+          });
+          tracking = injected?.result === true;
+        } catch { /* The existing manual registration is available. */ }
+        if (!tracking) await chrome.storage.session.remove(resultKey ? [key, resultKey] : key).catch(() => {});
+      }
+      if (current !== operation.current) return;
       creatorJob.current = null;
       setFilledTabId(job.tabId);
-      setCreatorProgress(`标题、正文和 ${total} 张图片已填入，待发布。请在创作中心检查并发布。发布后请手动登记。`);
+      setCreatorProgress(`标题、正文和 ${total} 张图片已填入，待发布。请在创作中心检查并发布。${tracking ? "发布后将尝试自动登记。" : "发布后请手动登记。"}`);
     } catch (e) {
       if (current === operation.current) {
         if (filledTabId !== null) setFilledTabId(null);
@@ -459,13 +538,24 @@ export default function Publish() {
               </a>
               <div className="card stack">
                 <h3>已经发布？</h3>
+                {creatorResult && creatorResult.state !== "waiting" && <p className="help" role="status">{
+                  {
+                    checking: "正在核对笔记链接和发布时间…",
+                    review: "笔记正在审核。审核通过后，可在这里登记发布。",
+                    manual: "请核对笔记链接和实际发布时间，然后记录发布。",
+                    recorded: "发布已自动登记，稿件已移到「已发布」。",
+                  }[creatorResult.state]
+                }</p>}
                 <label htmlFor="published-url">已发布链接</label>
                 <input
                   id="published-url"
                   className="field"
                   type="url"
                   value={url}
-                  onChange={(e) => setUrl(e.target.value)}
+                  onChange={(e) => {
+                    publicationUrlEdited.current = true;
+                    setUrl(e.target.value);
+                  }}
                   placeholder="https://www.xiaohongshu.com/explore/…"
                 />
                 <label>
@@ -474,7 +564,10 @@ export default function Publish() {
                     className="field"
                     type="datetime-local"
                     value={publishedAt}
-                    onChange={(e) => setPublishedAt(e.target.value)}
+                    onChange={(e) => {
+                      publicationTimeEdited.current = true;
+                      setPublishedAt(e.target.value);
+                    }}
                   />
                 </label>
                 <button

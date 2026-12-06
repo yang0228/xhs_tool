@@ -10,6 +10,36 @@ def envelope():
 
 
 class WorkbenchTests(DatabaseTestCase):
+    async def test_publication_reuses_record_for_same_note_with_a_different_link(self):
+        draft = (await self.client.post('/drafts', json=draft_payload())).json()
+        note_id = '678901234567890123456789'
+        payload = {'draft_id': draft['id'], 'expected_version': 1, 'snapshot': envelope()}
+        saved = await self.client.post('/publish/records', json={
+            **payload, 'xhs_post_url': f'https://www.xiaohongshu.com/explore/{note_id}?xsec_source=pc_creators',
+        })
+        retry = await self.client.post('/publish/records', json={
+            **payload, 'xhs_post_url': f'https://www.xiaohongshu.com/discovery/item/{note_id}',
+        })
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.assertEqual(retry.status_code, 201, retry.text)
+        self.assertEqual(retry.json()['id'], saved.json()['id'])
+        self.assertEqual(retry.json()['xhs_post_id'], note_id)
+        self.assertEqual((await self.client.get('/publish/posts')).json()['total'], 1)
+
+    async def test_automatic_publication_requires_confirmation_after_a_short_link_was_recorded(self):
+        draft = (await self.client.post('/drafts', json=draft_payload())).json()
+        payload = {'draft_id': draft['id'], 'snapshot': envelope(), 'published_at': '2026-10-17T09:00:00+08:00'}
+        saved = await self.client.post('/publish/records', json={
+            **payload, 'expected_version': 1, 'xhs_post_url': 'https://xhslink.com/a/test',
+        })
+        result = await self.client.post('/publish/records', json={
+            **payload, 'expected_version': 2, 'automatic': True,
+            'xhs_post_url': 'https://www.xiaohongshu.com/explore/678901234567890123456789',
+        })
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.assertEqual(result.status_code, 409, result.text)
+        self.assertEqual((await self.client.get('/publish/posts')).json()['total'], 1)
+
     async def test_idea_metadata_survives_legacy_update_and_can_be_cleared(self):
         payload = {**draft_payload(), 'status': 'idea', 'planned_date': '2026-10-20',
                    'topic_tags': ['生活'], 'encrypted_context': envelope()}
@@ -48,7 +78,7 @@ class WorkbenchTests(DatabaseTestCase):
             image_id = str(img.id)
         draft = (await self.client.post('/drafts', json={**draft_payload(), 'image_ids': [image_id], 'topic_tags': ['教程']})).json()
         payload = {'draft_id': draft['id'], 'xhs_post_url': 'https://xhslink.com/a/test',
-                   'expected_version': 9, 'snapshot': envelope(), 'template_id': 'steps', 'published_at': '2026-10-17T09:00:00+08:00'}
+                   'expected_version': 9, 'snapshot': envelope(), 'template_id': 'poster', 'published_at': '2026-10-17T09:00:00+08:00'}
         self.assertEqual((await self.client.post('/publish/records', json=payload)).status_code, 409)
         payload['expected_version'] = 1
         saved = await self.client.post('/publish/records', json=payload)
@@ -56,10 +86,16 @@ class WorkbenchTests(DatabaseTestCase):
         self.assertEqual(saved.json()['draft_version'], 1)
         self.assertEqual(saved.json()['topic_tags'], ['教程'])
         self.assertEqual(saved.json()['snapshot'], envelope())
+        self.assertEqual(saved.json()['template_id'], 'poster')
+        backup = (await self.client.get('/backup')).json()
+        restored = await self.client.post('/backup/restore', json=backup)
+        self.assertEqual(restored.status_code, 200, restored.text)
         retry = await self.client.post('/publish/records', json=payload)
         self.assertEqual(retry.json()['id'], saved.json()['id'])
         self.assertEqual((await self.client.delete('/drafts/' + draft['id'])).status_code, 200)
-        self.assertEqual((await self.client.get('/publish/posts')).json()['items'][0]['snapshot'], envelope())
+        record = (await self.client.get('/publish/posts')).json()['items'][0]
+        self.assertEqual(record['snapshot'], envelope())
+        self.assertEqual(record['template_id'], 'poster')
         with patch('app.services.r2_service.R2Service.delete_object') as deleting:
             rejected = await self.client.delete('/images/' + image_id)
             self.assertEqual(rejected.status_code, 409, rejected.text)

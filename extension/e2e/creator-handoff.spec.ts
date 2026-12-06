@@ -79,6 +79,81 @@ test("fills an empty creator page with ordered card PNGs and leaves publish to t
   await expect(page.getByRole("button", { name: "导出完整发布包 ZIP", exact: true })).toBeEnabled();
 });
 
+for (const outcome of ["published", "missing time", "under review", "reordered images"] as const) {
+  test(`handles a manual publication with ${outcome} after the side panel closes`, async ({ context }) => {
+    const noteId = "678901234567890123456789";
+    let currentNoteId = noteId;
+    const postedAt = new Date(Date.now() + 8 * 60 * 60_000).toISOString().slice(0, 16).replace("T", " ");
+    await context.route("https://edith.xiaohongshu.com/web_api/sns/v2/note", (route) =>
+      route.fulfill({ headers: { "access-control-allow-origin": creatorOrigin }, json: { success: true, code: 0, data: { id: currentNoteId } } }),
+    );
+    await context.route(creatorOrigin + "/**", (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/new/note-manager") {
+        return route.fulfill({ contentType: "text/html; charset=utf-8", body: `
+          <article class="note-card" data-impression='{"noteId":"${currentNoteId}"}'>
+            <span class="note-card__title">${title}</span>
+            ${outcome === "under review" ? '<span class="note-card__tag--blue">审核中</span>' : ''}
+            <div class="note-card__row--time"><span class="note-card__time">${outcome === "missing time" ? "--" : postedAt}</span></div>
+          </article>` });
+      }
+      return route.fulfill({ contentType: "text/html; charset=utf-8", body: editorPage() + `<script>
+        document.querySelector('#publish').addEventListener('click', async () => {
+          const req = new XMLHttpRequest();
+          req.open('POST', 'https://edith.xiaohongshu.com/web_api/sns/v2/note');
+          req.onload = () => {
+            history.pushState({}, '', '/publish/success');
+            document.body.innerHTML = '<div class="success-page"><p class="success-title">发布成功</p></div>';
+          };
+          req.send();
+        });
+      </script>` });
+    });
+    const { page, fill } = await prepareDraft(context);
+    const creatorTab = context.waitForEvent("page");
+    await fill.click();
+    const creator = await creatorTab;
+    await expect(page.getByRole("status").filter({ hasText: "已填入，待发布" })).toBeVisible();
+    await page.close();
+    if (outcome === "reordered images") {
+      await creator.locator(".img-preview-area").evaluate((list) => list.prepend(list.lastElementChild!));
+    }
+    await creator.getByRole("button", { name: "发布", exact: true }).click();
+    await expect(creator.locator(".success-title")).toHaveText("发布成功");
+    if (outcome === "published") await creator.close();
+    const reopened = await openSidePanel(context, await getExtensionId(context));
+    await reopened.getByRole("link", { name: "发布", exact: true }).click();
+    await reopened.getByLabel("选择草稿").selectOption({ label: title });
+    const noteUrl = `https://www.xiaohongshu.com/explore/${noteId}`;
+    if (outcome === "published") {
+      await expect(reopened.getByText("发布已自动登记，稿件已移到「已发布」。")).toBeVisible();
+      await expect(reopened.getByRole("link", { name: "查看笔记 ↗", exact: true })).toHaveAttribute("href", noteUrl);
+      const shownTime = await reopened.evaluate((time) => new Date(time.replace(" ", "T") + ":00+08:00").toLocaleString(), postedAt);
+      await expect(reopened.getByText(shownTime, { exact: true })).toBeVisible();
+      await reopened.getByRole("link", { name: "创作", exact: true }).click();
+      await reopened.getByRole("button", { name: "已发布", exact: true }).click();
+      await expect(reopened.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    } else {
+      await expect(reopened.getByText(outcome === "under review" ? /笔记正在审核/ : /请核对笔记链接和实际发布时间/)).toBeVisible();
+      await expect(reopened.getByText("暂无发布记录", { exact: true })).toBeVisible();
+      await expect(reopened.getByRole("button", { name: "记录发布", exact: true })).toBeVisible();
+      if (outcome === "missing time") {
+        await expect(reopened.getByLabel("已发布链接")).toHaveValue(noteUrl);
+        await expect(reopened.getByLabel("实际发布时间")).toHaveValue("");
+        currentNoteId = "678901234567890123456780";
+        const retryTab = context.waitForEvent("page");
+        await reopened.getByRole("button", { name: "一键填入创作中心", exact: true }).click();
+        const retry = await retryTab;
+        await expect(reopened.getByRole("status").filter({ hasText: "已填入，待发布" })).toBeVisible();
+        await retry.getByRole("button", { name: "发布", exact: true }).click();
+        await expect(reopened.getByLabel("已发布链接")).toHaveValue(`https://www.xiaohongshu.com/explore/${currentNoteId}`);
+      } else if (outcome === "reordered images") {
+        await expect(reopened.getByLabel("已发布链接")).toHaveValue("");
+      }
+    }
+  });
+}
+
 test("opens the login page for manual verification and resumes the same tab", async ({ context }) => {
   let signedIn = false;
   await context.route(creatorOrigin + "/**", (route) => {

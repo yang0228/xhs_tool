@@ -43,9 +43,9 @@ XHS Tool 是面向个人小红书内容创作的 Chrome 扩展，将「网页采
 
 保存草稿后进入发布准备，可一键填入创作中心，也可复制文案或导出 ZIP。你在创作中心确认发布后，扩展核对回执并登记链接和时间。信息不足时可手动补录。
 
-| 发布准备 | 发布后登记 |
+| 一键填入创作中心 | 发布后自动登记 |
 | --- | --- |
-| <a href="docs/previews/publish-prepare.png"><img src="docs/previews/publish-prepare.png" alt="发布准备页，展示草稿正文、一键填入创作中心和导出完整发布包 ZIP" width="390"></a> | <a href="docs/previews/publish-recorded.png"><img src="docs/previews/publish-recorded.png" alt="发布后自动登记状态、手动补录入口和发布记录" width="390"></a> |
+| <a href="docs/previews/publish-prepare.png"><img src="docs/previews/publish-prepare.png" alt="草稿预览中的一键填入创作中心与 ZIP 导出按钮" width="380"></a> | <a href="docs/previews/publish-recorded.png"><img src="docs/previews/publish-recorded.png" alt="发布已自动登记提示，以及生成的发布记录和笔记链接" width="380"></a> |
 
 ### 草稿与素材采集
 

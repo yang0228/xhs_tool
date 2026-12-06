@@ -57,11 +57,9 @@ XHS Tool 是面向个人小红书内容创作的 Chrome 扩展，将「网页采
 
 检索素材并核对来源片段，生成带引用编号的写作建议，再决定是否采用。
 
-<p align="center">
-  <a href="docs/previews/rag-writing.png">
-    <img src="docs/previews/rag-writing.png" alt="RAG 引用写作界面，展示检索问题、所选素材片段、引用编号和待采用的正文建议" width="390">
-  </a>
-</p>
+| 检索到的素材片段 | 带引用编号的正文建议 |
+| --- | --- |
+| <a href="docs/previews/rag-sources.png"><img src="docs/previews/rag-sources.png" alt="检索到的素材片段及其来源编号" width="380"></a> | <a href="docs/previews/rag-cited-suggestion.png"><img src="docs/previews/rag-cited-suggestion.png" alt="带引用编号的正文建议和采用按钮" width="380"></a> |
 
 ## 已实现
 

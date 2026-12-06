@@ -13,6 +13,13 @@ import Analytics from "./Analytics";
 import PublishSchedule from "../components/PublishSchedule";
 import PublicationSnapshot from "../components/PublicationSnapshot";
 import { buildPublicationZip, downloadBlob, downloadImage } from "../lib/cards";
+import {
+  fillCreatorTab,
+  openCreatorTab,
+  prepareCreatorImages,
+  revisitCreatorTab,
+  type CreatorHandoff,
+} from "../lib/creatorHandoff";
 import { getImagePreviewUrl } from "../lib/images";
 import {
   checkSavedVersion,
@@ -43,10 +50,14 @@ export default function Publish() {
   const [recordVersion, setRecordVersion] = useState(0),
     [exportedVersion, setExportedVersion] = useState<number | null>(null),
     [exporting, setExporting] = useState(false),
-    [reload, setReload] = useState(0),
-    [referencesReviewed, setReferencesReviewed] = useState(false);
+    [reload, setReload] = useState(0);
   const [publishedAt, setPublishedAt] = useState(() => localDateTime());
   const [identity, setIdentity] = useState<ApiIdentity>();
+  const [filling, setFilling] = useState(false);
+  const [filledTabId, setFilledTabId] = useState<number | null>(null);
+  const [creatorProgress, setCreatorProgress] = useState("");
+  const creatorJob = useRef<CreatorHandoff | null>(null);
+  const fillAttempt = useRef<number | null>(null);
   const operation = useRef(0);
   const addToast = useAppStore((s) => s.addToast);
   useEffect(() => {
@@ -108,8 +119,11 @@ export default function Publish() {
     setDraft(null);
     setRecordVersion(0);
     setExportedVersion(null);
-    setReferencesReviewed(false);
     setExporting(false);
+    creatorJob.current = null;
+    setFilling(false);
+    setFilledTabId(null);
+    setCreatorProgress("");
     setImageUrls({});
     setImageError(null);
     setError(null);
@@ -164,8 +178,6 @@ export default function Publish() {
     if (!draft || !recordVersion) throw new Error("请先选择并读取已保存草稿");
     const frozen = structuredClone(draft);
     await validatePublication(frozen);
-    if (frozen.context?.references.length && !referencesReviewed)
-      throw new Error("请先逐条核对素材引用并勾选确认");
     await checkSavedVersion(draftId, recordVersion, identity);
     return frozen;
   };
@@ -189,6 +201,61 @@ export default function Publish() {
         setError(e instanceof Error ? e.message : "导出失败");
     } finally {
       if (current === operation.current) setExporting(false);
+    }
+  };
+  const fillCreator = async () => {
+    const current = operation.current;
+    if (fillAttempt.current === current) return;
+    fillAttempt.current = current;
+    setFilling(true);
+    setError(null);
+    const checkCurrent = async () => {
+      if (current !== operation.current) throw new Error("草稿已切换。");
+      await checkSavedVersion(draftId, recordVersion, identity);
+      if (current !== operation.current) throw new Error("草稿已切换。");
+    };
+    try {
+      if (filledTabId !== null) {
+        await chrome.tabs.update(filledTabId, { active: true });
+        return;
+      }
+      const frozen = await frozenDraft();
+      await checkCurrent();
+      let job = creatorJob.current;
+      if (job && !await chrome.tabs.get(job.tabId).catch(() => undefined)) job = null;
+      if (!job) {
+        creatorJob.current = null;
+        setCreatorProgress("正在准备标题、正文和图片…");
+        const images = await prepareCreatorImages(
+          { ...frozen, context: frozen.context ?? undefined }, identity,
+        );
+        await checkCurrent();
+        const tabId = await openCreatorTab();
+        if (current !== operation.current) return;
+        job = { tabId, jobId: crypto.randomUUID(), title: frozen.title, content: frozen.content, images };
+        creatorJob.current = job;
+      } else {
+        await revisitCreatorTab(job.tabId);
+      }
+      const total = job.images.length;
+      setCreatorProgress("等待创作中心的图文页…");
+      await fillCreatorTab(job, checkCurrent, (uploaded) => {
+        if (current === operation.current)
+          setCreatorProgress(`已上传 ${uploaded}/${total} 张，正在填入创作中心…`);
+      });
+      if (current !== operation.current) return;
+      creatorJob.current = null;
+      setFilledTabId(job.tabId);
+      setCreatorProgress(`标题、正文和 ${total} 张图片已填入，待发布。请在创作中心检查并发布。发布后请手动登记。`);
+    } catch (e) {
+      if (current === operation.current) {
+        if (filledTabId !== null) setFilledTabId(null);
+        setCreatorProgress("");
+        setError(e instanceof Error ? e.message : "填入创作中心失败");
+      }
+    } finally {
+      if (fillAttempt.current === current) fillAttempt.current = null;
+      if (current === operation.current) setFilling(false);
     }
   };
   const copy = async (text: string) => {
@@ -333,32 +400,32 @@ export default function Publish() {
                     复制正文
                   </button>
                 </div>
-                {!!draft.context?.references.length && (
-                  <label className="check-label">
-                    <input
-                      type="checkbox"
-                      checked={referencesReviewed}
-                      onChange={(e) => setReferencesReviewed(e.target.checked)}
-                    />
-                    我已逐条核对本篇素材引用
-                  </label>
-                )}
                 <div className="row">
                   <button
+                    type="button"
                     className="btn btn-primary"
-                    disabled={exporting || recording}
+                    disabled={filling || exporting || recording}
+                    onClick={() => void fillCreator()}
+                  >
+                    {filling ? "正在填入…" : filledTabId !== null ? "查看创作中心" :
+                      creatorJob.current ? "继续填入创作中心" : "一键填入创作中心"}
+                  </button>
+                  <button
+                    className="btn"
+                    disabled={exporting || recording || filling}
                     onClick={() => void exportPackage()}
                   >
                     {exporting ? "生成发布包中…" : "导出完整发布包 ZIP"}
                   </button>
                   <button
                     className="text-button"
-                    disabled={exporting || recording}
+                    disabled={exporting || recording || filling}
                     onClick={() => setReload((r) => r + 1)}
                   >
                     重新加载草稿
                   </button>
                 </div>
+                {creatorProgress && <p className="help" role="status">{creatorProgress}</p>}
                 <p className="help">
                   预览对应已保存草稿 v{recordVersion}。
                   {exportedVersion
@@ -412,7 +479,7 @@ export default function Publish() {
                 </label>
                 <button
                   className="btn"
-                  disabled={recording || !url.trim()}
+                  disabled={recording || filling || !url.trim() || !publishedAt}
                   onClick={record}
                 >
                   {recording ? "记录中…" : "记录发布"}

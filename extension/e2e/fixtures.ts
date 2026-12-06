@@ -8,6 +8,8 @@ export const test = base.extend<{ context: BrowserContext }>({
       headless: true,
       viewport: { width: 390, height: 844 },
       args: [
+        "--no-proxy-server",
+        "--host-resolver-rules=MAP creator.xiaohongshu.com ~NOTFOUND",
         `--disable-extensions-except=${extension}`,
         `--load-extension=${extension}`,
       ],

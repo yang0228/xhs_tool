@@ -47,6 +47,7 @@ export type PublicationDocument = {
     cards?: CardDesign;
   };
 };
+export type PublicationImage = { name: string; blob: Blob };
 
 const MAX_BYTES = 100 * 1024 * 1024;
 export const MAX_CARD_PAGES = 100;
@@ -593,6 +594,33 @@ export async function renderCards(
   return (await renderCardDesign(design, identity, options)).blobs;
 }
 
+export async function* publicationImages(
+  doc: PublicationDocument,
+  identity?: ApiIdentity,
+  { cardsOnly = false, bytesUsed = 0 } = {},
+): AsyncGenerator<PublicationImage> {
+  const frozen = structuredClone(doc);
+  let number = 0;
+  const embedded = new Set<string>();
+  if (frozen.context?.cards) {
+    for (const page of frozen.context.cards.pages)
+      if (page.image_id) embedded.add(page.image_id);
+    for (const blob of await renderCards(frozen.context.cards, identity)) {
+      bytesUsed += blob.size;
+      checkSize(bytesUsed);
+      yield { name: `${String(++number).padStart(2, "0")}.png`, blob };
+    }
+    if (cardsOnly) return;
+  }
+  for (const id of new Set(frozen.image_ids)) {
+    if (embedded.has(id)) continue;
+    const blob = await downloadImage(id, identity, MAX_BYTES - bytesUsed);
+    bytesUsed += blob.size;
+    checkSize(bytesUsed);
+    yield { name: `${String(++number).padStart(2, "0")}.${imageExtensions[blob.type]}`, blob };
+  }
+}
+
 export async function buildPublicationZip(
   doc: PublicationDocument,
   identity?: ApiIdentity,
@@ -622,28 +650,8 @@ export async function buildPublicationZip(
         : "未附引用来源。\n",
     ),
   );
-  let number = 0;
-  const embedded = new Set<string>();
-  if (frozen.context?.cards) {
-    for (const p of frozen.context.cards.pages)
-      if (p.image_id) embedded.add(p.image_id);
-    for (const png of await renderCards(frozen.context.cards, identity)) {
-      add(
-        `${String(++number).padStart(2, "0")}.png`,
-        new Uint8Array(await png.arrayBuffer()),
-      );
-    }
-  }
-  // Card PNGs come first. Append selected originals not already flattened into a
-  // card, in selection order; generated numeric names cannot contain paths.
-  for (const id of new Set(frozen.image_ids)) {
-    if (embedded.has(id)) continue;
-    const image = await downloadImage(id, identity, MAX_BYTES - total);
-    add(
-      `${String(++number).padStart(2, "0")}.${imageExtensions[image.type]}`,
-      new Uint8Array(await image.arrayBuffer()),
-    );
-  }
+  for await (const { name, blob } of publicationImages(frozen, identity, { bytesUsed: total }))
+    add(name, new Uint8Array(await blob.arrayBuffer()));
   const bytes = zipSync(files, { level: 0 }); // PNGs and originals are already compressed.
   checkSize(bytes.byteLength);
   return new Blob([new Uint8Array(bytes)], { type: "application/zip" });

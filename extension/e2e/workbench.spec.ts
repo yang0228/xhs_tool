@@ -263,7 +263,7 @@ test("personal creation loop includes evidence, real Canvas, ZIP, snapshot and r
   await page.getByRole("button", { name: "准备发布 →", exact: true }).click();
   const exportZip = page.getByRole("button", { name: "导出完整发布包 ZIP", exact: true });
   await expect(exportZip).toBeVisible();
-  await page.getByRole("checkbox", { name: "我已逐条核对本篇素材引用" }).check();
+  await expect(page.getByRole("checkbox", { name: "我已逐条核对本篇素材引用" })).toHaveCount(0);
   const download = page.waitForEvent("download");
   await exportZip.click();
   const zipped = await download;

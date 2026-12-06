@@ -15,7 +15,7 @@
 
 ---
 
-**快速导航：** [项目简介](#项目简介) · [已实现](#已实现) · [本地启动](#本地启动) · [使用流程](#使用流程) · [数据与恢复](#数据与恢复) · [验证](#验证) · [许可证](#许可证)
+**快速导航：** [项目简介](#项目简介) · [界面预览](#界面预览) · [已实现](#已实现) · [本地启动](#本地启动) · [使用流程](#使用流程) · [数据与恢复](#数据与恢复) · [验证](#验证) · [许可证](#许可证)
 
 ## 项目简介
 
@@ -23,15 +23,43 @@ XHS Tool 是面向个人小红书内容创作的 Chrome 扩展，将「网页采
 
 项目采用 React + TypeScript 构建扩展界面，FastAPI + Python 提供后端服务。素材与草稿正文在浏览器端加密后保存到 PostgreSQL，图片可存放于 Cloudflare R2 或后端本地磁盘。AI 写作调用你配置的 Anthropic 兼容接口。可选接入独立的 RAGFlow，启用后所选素材的明文副本会进入知识库，用于带来源的写作建议。
 
-以下截图来自当前版本，内容均为虚构演示数据。
+## 界面预览
+
+截图来自当前扩展界面，素材、AI 响应和发布结果均为演示数据。点击截图可查看原图。
+
+### 图文卡片
+
+滑动查看模板和配色，点选封面配图，再生成标题卡片和正文卡片。每页可单独下载 1080 × 1440 PNG。
 
 <p align="center">
-  <a href="docs/previews/editor.png">
-    <img src="docs/previews/editor.png" alt="XHS Tool 草稿编辑界面，展示选题状态、计划日期、主题标签、标题正文和保存发布入口" width="390">
+  <a href="docs/previews/card-studio.png">
+    <img src="docs/previews/card-studio.png" alt="图文卡片工作台，展示模板和配色缩略图、封面选图、标题卡片和正文卡片的 PNG 预览" width="424">
   </a>
 </p>
 
-在同一页管理选题、计划日期和主题标签，编辑标题与正文，保存后进入发布准备。点击截图可查看原图。
+### 发布流程
+
+保存草稿后进入发布准备，可一键填入创作中心，也可复制文案或导出 ZIP。你在创作中心确认发布后，扩展核对回执并登记链接和时间。信息不足时可手动补录。
+
+| 发布准备 | 发布后登记 |
+| --- | --- |
+| <a href="docs/previews/publish-prepare.png"><img src="docs/previews/publish-prepare.png" alt="发布准备页，展示草稿正文、一键填入创作中心和导出完整发布包 ZIP" width="390"></a> | <a href="docs/previews/publish-recorded.png"><img src="docs/previews/publish-recorded.png" alt="发布后自动登记状态、手动补录入口和发布记录" width="390"></a> |
+
+### 草稿与素材采集
+
+| 草稿编辑 | 素材采集 |
+| --- | --- |
+| <a href="docs/previews/editor.png"><img src="docs/previews/editor.png" alt="草稿编辑页，展示创作状态、计划日期、主题标签、标题正文和准备发布入口" width="390"></a> | <a href="docs/previews/collection.png"><img src="docs/previews/collection.png" alt="素材采集页，展示抓取当前网页、采集选中文字和手动粘贴" width="390"></a> |
+
+### RAG 引用写作
+
+检索素材并核对来源片段，生成带引用编号的写作建议，再决定是否采用。
+
+<p align="center">
+  <a href="docs/previews/rag-writing.png">
+    <img src="docs/previews/rag-writing.png" alt="RAG 引用写作界面，展示检索问题、所选素材片段、引用编号和待采用的正文建议" width="390">
+  </a>
+</p>
 
 ## 已实现
 
@@ -48,34 +76,6 @@ XHS Tool 是面向个人小红书内容创作的 Chrome 扩展，将「网页采
 一期功能、知识库配置与指标导入说明见 [创作工作台使用指南](docs/creator-workbench.md)。RAGFlow 需要单独部署和配置；未配置时仍可使用原有创作功能。
 
 自动发布、Cookie 托管与自动采集指标尚未提供，相关接口明确返回 501。
-
-<p align="center">
-  <a href="docs/previews/collection.png">
-    <img src="docs/previews/collection.png" alt="XHS Tool 素材采集界面，展示精简页头、独立窗口与设置工具，以及网页抓取、选中文字和手动粘贴入口" width="390">
-  </a>
-</p>
-
-从当前网页、选中文字或手动粘贴开始，收集创作素材并保留来源。点击截图可查看原图。
-
-### RAG 引用写作
-
-检索素材并核对来源片段，生成带引用编号的写作建议，再决定是否采用。下图的检索结果与 AI 建议为模拟响应，仅用于展示界面流程。
-
-<p align="center">
-  <a href="docs/previews/rag-writing.png">
-    <img src="docs/previews/rag-writing.png" alt="XHS Tool RAG 引用写作界面，展示检索问题、所选素材片段、引用编号和待采用的正文建议" width="390">
-  </a>
-</p>
-
-### 图文卡片
-
-选择模板与配色，调整分页文字，生成 1080 × 1440 的卡片预览并按页下载 PNG。下图展示使用演示正文实际生成的卡片。点击截图可查看原图。
-
-<p align="center">
-  <a href="docs/previews/card-studio.png">
-    <img src="docs/previews/card-studio.png" alt="XHS Tool 图文卡片工作台，展示步骤模板、暖玫瑰配色、分页编辑、封面预览和 PNG 下载入口" width="390">
-  </a>
-</p>
 
 ## 本地启动
 

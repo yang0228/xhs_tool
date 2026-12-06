@@ -229,6 +229,23 @@ td {
 .btn-wide {
   width: 100%;
 }
+.material-more {
+  position: relative;
+}
+.material-more > summary {
+  display: flex;
+  cursor: pointer;
+}
+.material-more-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  z-index: 2;
+  min-width: max-content;
+  margin-top: 4px;
+  padding: 8px;
+  gap: 6px;
+  box-shadow: 0 4px 12px #30262f18;
+}
 .icon-button {
   width: 32px;
   height: 32px;

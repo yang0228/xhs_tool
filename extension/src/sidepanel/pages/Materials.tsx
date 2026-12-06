@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { Material, PaginatedResponse } from "../../shared/types";
-import { apiDelete, apiGet, apiPost, type ApiIdentity } from "../lib/api";
+import { apiDelete, apiGet, apiPost, assertIdentity, type ApiIdentity } from "../lib/api";
 import { readMaterial, type ReadableMaterial } from "../lib/materials";
 import { EmptyState, ErrorNotice, PageHeading } from "../components/UI";
 import MaterialRag from "../components/MaterialRag";
+import MaterialCopy from "../components/MaterialCopy";
 import { readSettings } from "../lib/settings";
 import { syncMaterial } from "../lib/rag";
 import { emptyContext } from "../lib/creator";
@@ -114,6 +115,35 @@ export default function Materials() {
       else next[item.id] = item;
       return next;
     });
+  const openDraft = async (
+    sources: ReadableMaterial[],
+    draft: { title: string; content: string },
+    origin: ApiIdentity,
+  ) => {
+    const seedScope = await recoveryScope(origin);
+    await assertIdentity(origin);
+    navigate("/drafts/new", {
+      state: {
+        seedScope,
+        seed: {
+          ...draft,
+          image_ids: [],
+          context: {
+            ...emptyContext(),
+            references: sources.map((m) => ({
+              id: "material:" + m.id,
+              material_id: m.id,
+              title: m.title,
+              url: m.source_url,
+              content: m.content.slice(0, 8000),
+              content_hash: m.content_hash,
+              verified: false,
+            })),
+          },
+        },
+      },
+    });
+  };
   const start = async (outline = false) => {
     const source = Object.values(selected);
     if (!source.length) return;
@@ -149,28 +179,10 @@ export default function Materials() {
           )
           .join("\n\n");
       }
-      navigate("/drafts/new", {
-        state: {
-          seedScope: await recoveryScope(identity),
-          seed: {
-            title: source.length === 1 ? source[0].title : "新选题",
-            content,
-            image_ids: [],
-            context: {
-              ...emptyContext(),
-              references: source.map((m) => ({
-                id: "material:" + m.id,
-                material_id: m.id,
-                title: m.title,
-                url: m.source_url,
-                content: m.content.slice(0, 8000),
-                content_hash: m.content_hash,
-                verified: false,
-              })),
-            },
-          },
-        },
-      });
+      await openDraft(source, {
+        title: source.length === 1 ? source[0].title : "新选题",
+        content,
+      }, identity);
     } catch (e) {
       setError(e instanceof Error ? e.message : "创建失败");
     } finally {
@@ -230,46 +242,55 @@ export default function Materials() {
         />
       </div>
       <ErrorNotice error={error} retry={() => setRevision((r) => r + 1)} />
-      {!!Object.keys(selected).length && (
+      {identity && !!Object.keys(selected).length && (
         <div className="card stack">
-          <span className="muted">
-            已选择 {Object.keys(selected).length} 份素材
-          </span>
-          <div className="row">
-            <button
-              className="btn btn-primary"
-              disabled={busy}
-              onClick={() => start()}
-            >
-              带入创作
-            </button>
-            <button className="btn" disabled={busy} onClick={() => start(true)}>
-              {busy ? "处理中…" : "AI 生成提纲"}
-            </button>
+          <div className="row between">
+            <span className="muted">
+              已选择 {Object.keys(selected).length} 份素材
+            </span>
             <button className="text-button" onClick={() => setSelected({})}>
               清空选择
             </button>
-            <button
-              className="btn"
-              disabled={busy || !identity}
-              onClick={async () => {
-                setBusy(true);
-                setError(null);
-                try {
-                  for (const item of Object.values(selected))
-                    await syncMaterial(item, identity!);
-                  setRevision((r) => r + 1);
-                } catch (e) {
-                  setError(e instanceof Error ? e.message : "索引同步失败");
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              为所选素材建索引
-            </button>
           </div>
-          <p className="help">生成提纲时，所选正文会发送给已配置的 AI 服务。</p>
+          <MaterialCopy
+            key={Object.keys(selected).join(",")}
+            sources={Object.values(selected)}
+            identity={identity}
+            disabled={busy}
+            onAdopt={openDraft}
+          >
+            <details className="material-more">
+              <summary className="btn">更多</summary>
+              <div className="card stack material-more-panel">
+                <button type="button" className="btn" disabled={busy} onClick={() => start()}>
+                  原文创作
+                </button>
+                <button className="btn" disabled={busy} onClick={() => start(true)}>
+                  {busy ? "处理中…" : "AI 生成提纲"}
+                </button>
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setError(null);
+                    try {
+                      for (const item of Object.values(selected))
+                        await syncMaterial(item, identity);
+                      setRevision((r) => r + 1);
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : "索引同步失败");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  为所选素材建索引
+                </button>
+              </div>
+            </details>
+          </MaterialCopy>
+          <p className="help">生成提纲或文案时，所选素材会发送给已配置的 AI 服务。</p>
         </div>
       )}
       {loading ? (

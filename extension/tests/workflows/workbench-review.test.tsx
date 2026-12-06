@@ -75,14 +75,15 @@ it("clears selected plaintext before rebinding a refreshed material list to anot
   );
   await screen.findByText("A 素材", { exact: true });
   fireEvent.click(screen.getByRole("checkbox"));
-  expect(screen.getByRole("button", { name: "带入创作" })).toBeInTheDocument();
+  fireEvent.click(screen.getByText("更多", { selector: "summary", exact: true }));
+  expect(screen.getByRole("button", { name: "原文创作", exact: true })).toBeVisible();
   await chrome.storage.local.set({ settings: ownerB });
   fireEvent.change(screen.getByRole("textbox", { name: "搜索素材" }), {
     target: { value: "私人" },
   });
   await screen.findByText("没有匹配的素材");
   expect(
-    screen.queryByRole("button", { name: "带入创作" }),
+    screen.queryByRole("button", { name: "原文创作", exact: true }),
   ).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "AI 生成提纲" }),

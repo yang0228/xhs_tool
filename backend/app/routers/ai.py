@@ -1,6 +1,8 @@
 from __future__ import annotations
+import asyncio
 import json
-from fastapi import APIRouter, Depends
+from anthropic import APIError, APITimeoutError
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from ..dependencies import get_current_user
 from ..models.user import User
@@ -9,6 +11,7 @@ from ..schemas.ai import (
     OutlineRequest, OutlineResponse,
     PolishRequest, PolishResponse,
     RewriteRequest, SummarizeRequest, SummarizeResponse,
+    XhsCopyRequest, XhsCopyResponse,
 )
 from ..services.ai_service import AIService
 
@@ -47,3 +50,15 @@ async def outline(body: OutlineRequest, user: User = Depends(get_current_user)):
     service = AIService()
     result = await service.generate_outline(body.materials)
     return OutlineResponse(outline=result)
+
+
+@router.post('/xhs-copy', response_model=XhsCopyResponse)
+async def xhs_copy(body: XhsCopyRequest, user: User = Depends(get_current_user)):
+    try:
+        return await asyncio.wait_for(AIService(max_retries=0).generate_xhs_copy(body), timeout=90)
+    except (APITimeoutError, asyncio.TimeoutError) as exc:
+        raise HTTPException(504, '生成文案超时，请重试') from exc
+    except APIError as exc:
+        raise HTTPException(502, 'AI 服务请求失败，请检查模型配置后重试') from exc
+    except ValueError as exc:
+        raise HTTPException(502, '模型未返回完整的标题和正文，请重试') from exc

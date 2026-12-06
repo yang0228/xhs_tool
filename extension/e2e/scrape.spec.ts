@@ -17,7 +17,8 @@ test("collects a real page with content script and carries complete material int
   await page.getByRole("link", { name: "前往素材库" }).click();
   await expect(page.getByText("周末散步的灵感", { exact: true })).toBeVisible();
   await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "带入创作" }).click();
+  await page.getByText("更多", { selector: "summary", exact: true }).click();
+  await page.getByRole("button", { name: "原文创作", exact: true }).click();
   expect(await page.getByLabel("正文", { exact: true }).inputValue()).toContain(
     "文章结尾",
   );
@@ -42,7 +43,8 @@ test("collects only a short news article after a longer news feed loads", async 
   await page.getByRole("button", { name: "保存素材", exact: true }).click();
   await page.getByRole("link", { name: "前往素材库" }).click();
   await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "带入创作" }).click();
+  await page.getByText("更多", { selector: "summary", exact: true }).click();
+  await page.getByRole("button", { name: "原文创作", exact: true }).click();
   const content = await page.getByLabel("正文", { exact: true }).inputValue();
   expect(content).toContain(body);
   expect(content).not.toContain("新闻列表");

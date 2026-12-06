@@ -246,6 +246,64 @@ td {
   gap: 6px;
   box-shadow: 0 4px 12px #30262f18;
 }
+.card-style-group {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.card-style-heading {
+  margin-bottom: 4px;
+}
+.card-style-heading .field-label {
+  margin-bottom: 0;
+}
+.card-style-heading .icon-button:disabled {
+  opacity: 0.4;
+}
+.card-style-options {
+  --card-style-gap: 4px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 2 * var(--card-style-gap)) / 3);
+  gap: var(--card-style-gap);
+  padding-block: 2px 6px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+}
+.card-style-option {
+  position: relative;
+  display: grid;
+  gap: 5px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+.card-style-option:has(input:checked) {
+  border-color: var(--accent);
+  background: #fff5f5;
+  font-weight: 650;
+}
+.card-style-option:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.card-style-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.card-style-option img {
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
 .icon-button {
   width: 32px;
   height: 32px;
@@ -612,6 +670,9 @@ label > .field {
 @media (min-width: 700px) {
   .app-main {
     padding: 32px;
+  }
+  .card-style-options {
+    --card-style-gap: 8px;
   }
   .image-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));

@@ -2,11 +2,39 @@ import { zipSync, strToU8 } from "fflate";
 import { assertIdentity, type ApiIdentity } from "./api";
 import { getImageDownload, getLocalImage } from "./images";
 
-export type CardTemplate = "checklist" | "steps";
+export const CARD_TEMPLATES = {
+  checklist: "清单",
+  steps: "步骤",
+  editorial: "杂志",
+  minimal: "极简",
+  quote: "摘录",
+  notebook: "手账",
+  brief: "简报",
+  poster: "海报",
+};
+export const CARD_PALETTES = {
+  rose: "暖玫瑰",
+  ink: "墨蓝",
+  sage: "鼠尾草",
+  sand: "米杏",
+  lilac: "雾紫",
+  ocean: "海盐蓝",
+  peach: "蜜桃橙",
+  mint: "薄荷青",
+  lemon: "柠檬黄",
+  night: "午夜蓝",
+};
+export type CardTemplate = keyof typeof CARD_TEMPLATES;
+export type CardPalette = keyof typeof CARD_PALETTES;
+export type CardImagePosition = "top" | "bottom";
+type CardRenderOptions = {
+  imagePosition?: CardImagePosition;
+  showTemplateHeading?: boolean;
+};
 export type CardPage = { title: string; body: string; image_id?: string };
 export type CardDesign = {
   template: CardTemplate;
-  palette: "rose" | "ink" | "sage";
+  palette: CardPalette;
   pages: CardPage[];
   source_signature: string;
 };
@@ -26,8 +54,11 @@ const FONT = '"Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
 const BODY_FONT = `42px ${FONT}`;
 const BODY_WIDTH = 800;
 const BODY_LINES = 14;
+const BODY_LINE_HEIGHT = 60;
+const BODY_LAST_LINE_HEIGHT = 52;
+const TOP_IMAGE_HEIGHT = 370;
 const segmenter = new Intl.Segmenter("zh", { granularity: "grapheme" });
-const colors = {
+const colors: Record<CardPalette, { background: string; ink: string; accent: string; soft: string }> = {
   rose: {
     background: "#fff7f2",
     ink: "#422932",
@@ -46,6 +77,58 @@ const colors = {
     accent: "#49745b",
     soft: "#dce8d7",
   },
+  sand: {
+    background: "#fbf1de",
+    ink: "#473420",
+    accent: "#885722",
+    soft: "#eddebf",
+  },
+  lilac: {
+    background: "#f6f1fa",
+    ink: "#392944",
+    accent: "#71518a",
+    soft: "#e8dbf0",
+  },
+  ocean: {
+    background: "#eef7ff",
+    ink: "#163151",
+    accent: "#235e9a",
+    soft: "#cde6fa",
+  },
+  peach: {
+    background: "#fff0e5",
+    ink: "#472817",
+    accent: "#9a441b",
+    soft: "#ffd9c3",
+  },
+  mint: {
+    background: "#e9faf6",
+    ink: "#153b36",
+    accent: "#17665d",
+    soft: "#c3eee2",
+  },
+  lemon: {
+    background: "#fcf7d7",
+    ink: "#393215",
+    accent: "#755315",
+    soft: "#f7e797",
+  },
+  night: {
+    background: "#18243c",
+    ink: "#edf4ff",
+    accent: "#a5caff",
+    soft: "#2b4167",
+  },
+};
+const cardHeadings: Record<CardTemplate, string> = {
+  checklist: "把要点写清楚  /  CHECKLIST",
+  steps: "一步一步来  /  STEPS",
+  editorial: "生活片段  /  JOURNAL",
+  minimal: "笔记  /  NOTES",
+  quote: "摘录  /  EXCERPT",
+  notebook: "手账  /  NOTEBOOK",
+  brief: "简报  /  BRIEF",
+  poster: "图文海报  /  POSTER",
 };
 const imageExtensions: Record<string, string> = {
   "image/png": "png",
@@ -276,77 +359,125 @@ function paintText(
   );
 }
 
-export async function renderCards(
+function measureCardText(ctx: CanvasRenderingContext2D, page: CardPage, cover: boolean) {
+  const lineHeight = cover ? 112 : 80;
+  const titleY = cover ? 260 : 190;
+  ctx.font = `700 ${cover ? 84 : 58}px ${FONT}`;
+  const titleLines = wrap(
+    page.title.replace(/\r\n?/g, "\n"),
+    (text) => ctx.measureText(text).width,
+    888,
+  );
+  const bodyY = titleY + titleLines.length * lineHeight + 48;
+  const bodyBottom = 1260 - (page.image_id ? TOP_IMAGE_HEIGHT : 0);
+  const bodyCapacity = 1 + Math.floor((bodyBottom - bodyY - BODY_LAST_LINE_HEIGHT) / BODY_LINE_HEIGHT);
+  ctx.font = BODY_FONT;
+  const bodyLines = wrap(
+    page.body.replace(/\r\n?/g, "\n"),
+    (text) => ctx.measureText(text).width,
+    BODY_WIDTH,
+  );
+  return { lineHeight, titleY, titleLines, bodyY, bodyCapacity, bodyLines };
+}
+
+export async function renderCardDesign(
   design: CardDesign,
   identity?: ApiIdentity,
-): Promise<Blob[]> {
+  { imagePosition = "bottom", showTemplateHeading = true }: CardRenderOptions = {},
+) {
   const frozen = structuredClone(design);
   if (
     !frozen.pages?.length ||
-    !colors[frozen.palette] ||
-    !["checklist", "steps"].includes(frozen.template)
+    !Object.hasOwn(colors, frozen.palette) ||
+    !Object.hasOwn(CARD_TEMPLATES, frozen.template)
   )
     throw new Error("卡片参数无效，请重新生成。");
   await readyFonts();
+  const pages = frozen.pages;
   const blobs: Blob[] = [];
   const images = new Map<string, Blob>();
   let total = 0;
-  for (const [index, page] of frozen.pages.entries()) {
+  for (const [index, page] of pages.entries()) {
     const [canvas, ctx] = canvasContext();
     const palette = colors[frozen.palette];
+    const { template } = frozen;
     const cover = index === 0;
-    const lineHeight = cover ? 112 : 80;
-    const titleY = cover ? 260 : 190;
-    ctx.font = `700 ${cover ? 84 : 58}px ${FONT}`;
-    const titleLines = wrap(
-      page.title.replace(/\r\n?/g, "\n"),
-      (t) => ctx.measureText(t).width,
-      888,
-    );
+    const topImage = page.image_id && imagePosition === "top";
+    const { lineHeight, titleY, titleLines, bodyY, bodyCapacity, bodyLines } = measureCardText(ctx, page, cover);
     if (titleLines.length > (cover ? (page.image_id ? 4 : 7) : 2))
       throw new Error(`第 ${index + 1} 页标题溢出，请缩短或拆分标题。`);
-    const bodyY = titleY + titleLines.length * lineHeight + 48;
-    const bodyBottom = page.image_id ? 890 : 1260;
-    ctx.font = BODY_FONT;
-    const bodyLines = wrap(
-      page.body.replace(/\r\n?/g, "\n"),
-      (t) => ctx.measureText(t).width,
-      BODY_WIDTH,
-    );
-    if (
-      bodyLines.length &&
-      bodyY + (bodyLines.length - 1) * 60 + 52 > bodyBottom
-    )
+    if (bodyLines.length && bodyLines.length > bodyCapacity)
       throw new Error(`第 ${index + 1} 页正文溢出，请拆页或减少文字。`);
     ctx.fillStyle = palette.background;
-    ctx.fillRect(0, 0, 1080, 1440);
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.textBaseline = "top";
+    if (topImage) {
+      ctx.save();
+      ctx.translate(0, TOP_IMAGE_HEIGHT);
+    }
+    let headingX = 96;
+    let titleX = 96;
+    let titleColor = palette.ink;
     ctx.fillStyle = palette.accent;
-    ctx.font = `700 24px ${FONT}`;
-    ctx.fillText(
-      cover
-        ? "创作手记  /  NOTES"
-        : frozen.template === "checklist"
-          ? "把要点写清楚  /  CHECKLIST"
-          : "一步一步来  /  STEPS",
-      96,
-      98,
-    );
-    ctx.fillRect(96, cover ? 180 : 150, cover ? 120 : 888, 5);
-    ctx.fillStyle = palette.ink;
+    switch (template) {
+      case "minimal":
+        headingX = titleX = 540;
+        ctx.textAlign = "center";
+        ctx.fillRect(512, cover ? 180 : 150, 56, 4);
+        break;
+      case "quote":
+        ctx.font = "112px Georgia, serif";
+        ctx.fillText("“", 88, 66);
+        headingX = 176;
+        break;
+      case "notebook":
+        ctx.fillStyle = palette.soft;
+        ctx.fillRect(0, 0, 68, canvas.height - (topImage ? TOP_IMAGE_HEIGHT : 0));
+        ctx.fillStyle = palette.background;
+        for (const y of [98, 142, 186]) ctx.fillRect(26, y, 16, 16);
+        ctx.fillStyle = palette.accent;
+        ctx.fillRect(96, 150, 888, 3);
+        break;
+      case "brief":
+        ctx.fillStyle = palette.soft;
+        ctx.fillRect(96, 76, 888, 72);
+        ctx.fillStyle = palette.accent;
+        ctx.fillRect(96, 76, 8, 72);
+        headingX = 124;
+        ctx.fillStyle = palette.ink;
+        break;
+      case "poster":
+        ctx.fillRect(0, 0, 1080, titleY + (titleLines.length - 1) * lineHeight + (cover ? 106 : 76));
+        titleColor = palette.background;
+        ctx.fillStyle = titleColor;
+        ctx.fillRect(96, 148, 80, 6);
+        break;
+      default:
+        ctx.fillRect(96, cover ? 180 : 150, cover ? 120 : 888, 5);
+    }
+    if (showTemplateHeading) {
+      ctx.font = `700 24px ${FONT}`;
+      ctx.fillText(
+        cover && (template === "checklist" || template === "steps")
+          ? "创作手记  /  NOTES"
+          : cardHeadings[template],
+        headingX,
+        98,
+      );
+    }
+    ctx.fillStyle = titleColor;
     ctx.font = `700 ${cover ? 84 : 58}px ${FONT}`;
-    paintText(ctx, titleLines, 96, titleY, lineHeight);
+    paintText(ctx, titleLines, titleX, titleY, lineHeight);
+    ctx.textAlign = "left";
     ctx.font = BODY_FONT;
-    if (cover) {
-      paintText(ctx, bodyLines, 96, bodyY, 60);
-    } else {
+    if (!cover && (template === "checklist" || template === "steps")) {
       let paragraphStart = true;
       let number = 0;
       bodyLines.forEach((line, i) => {
-        const y = bodyY + i * 60;
+        const y = bodyY + i * BODY_LINE_HEIGHT;
         if (line.trim() && paragraphStart) {
           ctx.fillStyle = palette.accent;
-          if (frozen.template === "checklist") {
+          if (template === "checklist") {
             ctx.lineWidth = 3;
             ctx.strokeStyle = palette.accent;
             ctx.strokeRect(96, y + 10, 24, 24);
@@ -363,22 +494,52 @@ export async function renderCards(
         ctx.fillText(line.replace(/\n$/, ""), 176, y);
         paragraphStart = line.endsWith("\n");
       });
+    } else {
+      let bodyX = 96;
+      if (bodyLines.length && (template === "editorial" || template === "quote")) {
+        ctx.fillStyle = template === "quote" ? palette.soft : palette.accent;
+        ctx.fillRect(96, bodyY, template === "quote" ? 12 : 4, bodyLines.length * BODY_LINE_HEIGHT - 12);
+        bodyX = 120;
+      }
+      if (template === "notebook") {
+        ctx.fillStyle = palette.soft;
+        bodyLines.forEach((_, i) => ctx.fillRect(96, bodyY + i * BODY_LINE_HEIGHT + BODY_LAST_LINE_HEIGHT, 888, 2));
+      }
+      ctx.fillStyle = palette.ink;
+      paintText(ctx, bodyLines, bodyX, bodyY, BODY_LINE_HEIGHT);
     }
+    if (topImage) ctx.restore();
     if (page.image_id) {
       if (!images.has(page.image_id))
         images.set(page.image_id, await downloadImage(page.image_id, identity));
       const img = await decodeImage(images.get(page.image_id)!);
       try {
         if (!img.width || !img.height) throw new Error("图片尺寸无效。");
-        // Contain preserves the whole supplied image instead of cropping facts.
-        const scale = Math.min(888 / img.width, 350 / img.height);
-        ctx.drawImage(
-          img.source,
-          96 + (888 - img.width * scale) / 2,
-          940 + (350 - img.height * scale) / 2,
-          img.width * scale,
-          img.height * scale,
-        );
+        if (topImage) {
+          const scale = Math.max(canvas.width / img.width, TOP_IMAGE_HEIGHT / img.height);
+          const cropWidth = canvas.width / scale;
+          const cropHeight = TOP_IMAGE_HEIGHT / scale;
+          ctx.drawImage(
+            img.source,
+            (img.width - cropWidth) / 2,
+            (img.height - cropHeight) / 2,
+            cropWidth,
+            cropHeight,
+            0,
+            0,
+            canvas.width,
+            TOP_IMAGE_HEIGHT,
+          );
+        } else {
+          const scale = Math.min(888 / img.width, 350 / img.height);
+          ctx.drawImage(
+            img.source,
+            96 + (888 - img.width * scale) / 2,
+            940 + (350 - img.height * scale) / 2,
+            img.width * scale,
+            img.height * scale,
+          );
+        }
       } finally {
         img.close();
       }
@@ -386,7 +547,7 @@ export async function renderCards(
     ctx.fillStyle = palette.accent;
     ctx.font = `24px ${FONT}`;
     ctx.fillText(
-      `${String(index + 1).padStart(2, "0")}  /  ${String(frozen.pages.length).padStart(2, "0")}`,
+      `${String(index + 1).padStart(2, "0")}  /  ${String(pages.length).padStart(2, "0")}`,
       96,
       1340,
     );
@@ -403,7 +564,15 @@ export async function renderCards(
     checkSize(total);
     blobs.push(blob);
   }
-  return blobs;
+  return { blobs };
+}
+
+export async function renderCards(
+  design: CardDesign,
+  identity?: ApiIdentity,
+  options?: CardRenderOptions,
+): Promise<Blob[]> {
+  return (await renderCardDesign(design, identity, options)).blobs;
 }
 
 export async function buildPublicationZip(

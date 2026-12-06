@@ -6,7 +6,7 @@ master keys are deliberately absent from this API's accepted schema.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Optional, get_args
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -25,6 +25,7 @@ from ..models.draft import Draft
 from ..models.published_post import PublishedPost
 from ..models.post_analytics import PostAnalytics
 from ..schemas.creator import EncryptedEnvelope, ProfileResponse
+from ..schemas.publish import CardTemplateId
 from ..services.local_images import image_path, local_file
 
 router = APIRouter(prefix="/backup", tags=["backup"])
@@ -144,7 +145,7 @@ def validate_records(snapshot: Snapshot, user_id: UUID):
                 tags = values.get('topic_tags', [])
                 if len(tags) > 50 or any(not tag.strip() for tag in tags):
                     invalid('Invalid topic tags')
-            if table == 'published_posts' and values.get('template_id') not in (None, 'checklist', 'steps'):
+            if table == 'published_posts' and values.get('template_id') not in (None, *get_args(CardTemplateId)):
                 invalid('Invalid card template')
             parsed[table].append(values)
     return parsed

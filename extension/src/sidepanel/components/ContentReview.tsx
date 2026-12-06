@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiPost, type ApiIdentity } from "../lib/api";
+import { CARD_TEMPLATES } from "../lib/cards";
 import { emptyContext } from "../lib/creator";
 import { recoveryScope } from "../lib/drafts";
 import { readSettings } from "../lib/settings";
@@ -249,13 +250,9 @@ export default function ContentReview({
           <div className="card stack" key={g.kind + g.name}>
             <h4>
               {g.kind === "topic" ? "主题" : "模板"} ·{" "}
-              {(
-                {
-                  checklist: "清单",
-                  steps: "步骤",
-                  none: "未使用模板",
-                } as Record<string, string>
-              )[g.name] ?? g.name}
+              {g.kind === "template"
+                ? ({ ...CARD_TEMPLATES, none: "未使用模板" } as Record<string, string>)[g.name] ?? g.name
+                : g.name}
             </h4>
             <p>
               有效样本 {g.sample_count}/{g.total_posts} · 缺数据{" "}

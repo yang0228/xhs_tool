@@ -10,6 +10,7 @@ import {
 } from "../lib/cards";
 import type { ApiIdentity } from "../lib/api";
 import { ErrorNotice } from "./UI";
+import CardStylePicker from "./CardStylePicker";
 
 export type CardStudioProps = {
   title: string;
@@ -195,43 +196,12 @@ export default function CardStudio({
         </div>
         {value && (
           <>
-            <div className="row" style={{ flexWrap: "wrap" }}>
-              <label>
-                卡片模板
-                <select
-                  className="field"
-                  aria-label="卡片模板"
-                  value={value.template}
-                  onChange={(e) =>
-                    onChange({
-                      ...value,
-                      template: e.target.value as CardDesign["template"],
-                    })
-                  }
-                >
-                  <option value="checklist">清单</option>
-                  <option value="steps">步骤</option>
-                </select>
-              </label>
-              <label>
-                卡片配色
-                <select
-                  className="field"
-                  aria-label="卡片配色"
-                  value={value.palette}
-                  onChange={(e) =>
-                    onChange({
-                      ...value,
-                      palette: e.target.value as CardDesign["palette"],
-                    })
-                  }
-                >
-                  <option value="rose">暖玫瑰</option>
-                  <option value="ink">墨蓝</option>
-                  <option value="sage">鼠尾草</option>
-                </select>
-              </label>
-            </div>
+            <CardStylePicker
+              template={value.template}
+              palette={value.palette}
+              onTemplate={(template) => onChange({ ...value, template })}
+              onPalette={(palette) => onChange({ ...value, palette })}
+            />
             {value.pages.map((page, index) => (
               <div className="card stack" key={index}>
                 <div className="row between">

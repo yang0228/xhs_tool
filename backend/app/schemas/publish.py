@@ -32,12 +32,15 @@ from pydantic import Field, field_validator, model_validator
 from .creator import EncryptedEnvelope
 
 
+CardTemplateId = Literal['checklist', 'steps', 'editorial', 'minimal', 'quote', 'notebook', 'brief', 'poster']
+
+
 class PublicationRecordCreate(BaseModel):
     draft_id: UUID
     xhs_post_url: str
     expected_version: Optional[int] = Field(None, ge=1)
     snapshot: Optional[EncryptedEnvelope] = None
-    template_id: Optional[Literal['checklist', 'steps']] = None
+    template_id: Optional[CardTemplateId] = None
     published_at: Optional[datetime] = None
 
     @field_validator('published_at')

@@ -67,8 +67,8 @@ it("stores manual edits, split pages and order only through the controlled draft
   await user.click(screen.getByRole("button", { name: "第 3 页上移" }));
   saved = JSON.parse(screen.getByTestId("saved").textContent!);
   expect(saved.pages[1].body).toBe("再动手");
-  await user.selectOptions(screen.getByLabelText("卡片模板"), "steps");
-  await user.selectOptions(screen.getByLabelText("卡片配色"), "sage");
+  await user.click(screen.getByText("步骤", { exact: true }));
+  await user.click(screen.getByText("鼠尾草", { exact: true }));
   await user.selectOptions(screen.getByLabelText("第 2 页配图"), "image-1");
   saved = JSON.parse(screen.getByTestId("saved").textContent!);
   expect(saved.template).toBe("steps");

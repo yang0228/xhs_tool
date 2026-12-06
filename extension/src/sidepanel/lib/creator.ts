@@ -1,4 +1,4 @@
-import { MAX_CARD_PAGES, type CardDesign } from "./cards";
+import { CARD_PALETTES, CARD_TEMPLATES, MAX_CARD_PAGES, type CardDesign } from "./cards";
 
 export interface CreatorProfile {
   position: string;
@@ -91,8 +91,8 @@ export function parseContext(value: unknown): DraftContext {
   if (c.profile) parseProfile(c.profile);
   if (
     c.cards &&
-    (!["checklist", "steps"].includes(c.cards.template) ||
-      !["rose", "ink", "sage"].includes(c.cards.palette) ||
+    (!Object.hasOwn(CARD_TEMPLATES, c.cards.template) ||
+      !Object.hasOwn(CARD_PALETTES, c.cards.palette) ||
       !Array.isArray(c.cards.pages) ||
       c.cards.pages.length > MAX_CARD_PAGES ||
       typeof c.cards.source_signature !== "string" ||

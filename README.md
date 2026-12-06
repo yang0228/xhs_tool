@@ -49,9 +49,9 @@ XHS Tool 是面向个人小红书内容创作的 Chrome 扩展，将「网页采
 
 ### 草稿与素材采集
 
-| 草稿编辑 | 素材采集 |
+| 草稿标题与正文 | 三个采集入口 |
 | --- | --- |
-| <a href="docs/previews/editor.png"><img src="docs/previews/editor.png" alt="草稿编辑页，展示创作状态、计划日期、主题标签、标题正文和准备发布入口" width="390"></a> | <a href="docs/previews/collection.png"><img src="docs/previews/collection.png" alt="素材采集页，展示抓取当前网页、采集选中文字和手动粘贴" width="390"></a> |
+| <a href="docs/previews/editor.png"><img src="docs/previews/editor.png" alt="草稿编辑器的标题和正文输入区" width="380"></a> | <a href="docs/previews/collection.png"><img src="docs/previews/collection.png" alt="抓取当前页面内容、采集选中文字和手动粘贴三个入口" width="380"></a> |
 
 ### RAG 引用写作
 

@@ -12,7 +12,8 @@ import { useAppStore } from "../stores/appStore";
 import Analytics from "./Analytics";
 import PublishSchedule from "../components/PublishSchedule";
 import PublicationSnapshot from "../components/PublicationSnapshot";
-import { buildPublicationZip, downloadBlob } from "../lib/cards";
+import { buildPublicationZip, downloadBlob, downloadImage } from "../lib/cards";
+import { getImagePreviewUrl } from "../lib/images";
 import {
   checkSavedVersion,
   encodePublicationSnapshot,
@@ -125,19 +126,16 @@ export default function Publish() {
             setIdentity(origin);
             setRecordVersion(result.version);
           }
-          return decodeDraft(result);
+          return { origin, data: await decodeDraft(result) };
         })
-        .then(async (data) => {
+        .then(async ({ origin, data }) => {
           if (controller.signal.aborted) return;
           setDraft(data);
           const pairs = await Promise.all(
             data.image_ids.map(async (id) => {
               try {
-                const result = await apiGet<{ download_url: string }>(
-                  "/images/" + id + "/download-url",
-                  controller.signal,
-                );
-                return [id, result.download_url] as const;
+                const url = await getImagePreviewUrl(id, controller.signal, origin);
+                return [id, url] as const;
               } catch (e) {
                 if (!controller.signal.aborted)
                   setImageError(
@@ -203,13 +201,7 @@ export default function Publish() {
   };
   const download = async (id: string, index: number) => {
     try {
-      // Get a fresh signed URL, since a publishing page may remain open for hours.
-      const signed = await apiGet<{ download_url: string }>(
-        "/images/" + id + "/download-url",
-      );
-      const response = await fetch(signed.download_url);
-      if (!response.ok) throw new Error("图片下载失败，请重试");
-      const blob = await response.blob();
+      const blob = await downloadImage(id, identity);
       const local = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = local;

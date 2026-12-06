@@ -53,8 +53,9 @@ export interface Draft {
 export interface ImageRecord {
   id: string;
   user_id: string;
-  r2_key: string;
-  r2_url: string;
+  storage_backend?: "r2" | "local";
+  r2_key: string | null;
+  r2_url: string | null;
   original_filename: string | null;
   mime_type: string;
   file_size_bytes: number | null;

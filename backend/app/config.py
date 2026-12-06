@@ -1,6 +1,7 @@
 from __future__ import annotations
 from pydantic_settings import BaseSettings
 from pathlib import Path
+from typing import Literal
 from pydantic import Field
 
 
@@ -16,6 +17,9 @@ class Settings(BaseSettings):
     ragflow_index_revision: str = Field(default="v1.0.0-rc2-v1", min_length=1, max_length=128)
     # Database
     database_url: str = "postgresql+asyncpg://xhs:xhs_dev@localhost:5432/xhs_tool"
+    # New image uploads; existing images always use their recorded backend.
+    image_storage_backend: Literal['r2', 'local'] = 'local'
+    image_local_dir: Path = Path(__file__).resolve().parents[2] / '.local' / 'images'
     # Cloudflare R2
     r2_access_key: str = ""
     r2_secret_key: str = ""

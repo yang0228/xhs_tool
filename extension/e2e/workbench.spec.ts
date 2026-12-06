@@ -210,42 +210,56 @@ test("personal creation loop includes evidence, real Canvas, ZIP, snapshot and r
   expect(errors).toEqual([]);
 });
 
-test("publication originals remain ordered and downloadable after deleting the draft", async ({
+test("local and R2 images keep their previews, ZIP order and publication originals", async ({
   context,
 }) => {
   const png = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPwLIkGAAIiARmeb/beAAAAAElFTkSuQmCC",
+    "base64",
+  );
+  const r2Png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO47hsEAAN1AXeNfMKaAAAAAElFTkSuQmCC",
     "base64",
   );
   await context.route("https://images.test/**", (route) =>
     route.fulfill({
       contentType: "image/png",
       headers: { "access-control-allow-origin": "*" },
-      body: png,
+      body: r2Png,
     }),
   );
-  await context.route("http://localhost:8000/api/images**", (route) => {
+  let uploaded = false;
+  await context.route("http://localhost:8000/api/images**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    const data = path.endsWith("download-url")
-      ? { download_url: "https://images.test/" + path.split("/").at(-2) }
-      : {
-          items: ["first", "second"].map((id) => ({
-            id,
-            user_id: "test-user",
-            original_filename: id + ".png",
-            mime_type: "image/png",
-            created_at: new Date().toISOString(),
-          })),
-          total: 2,
-          page: 1,
-        };
+    if (route.request().method() === "OPTIONS") return route.fallback();
+    const auth = (await route.request().allHeaders()).authorization;
+    expect(auth).toBe("Bearer test-key");
+    const isLocal = path === "/api/images/first/content";
+    if (path === "/api/images/local") {
+      expect(route.request().postDataBuffer()).toEqual(png);
+      uploaded = true;
+    }
+    const ids = uploaded ? ["first", "second"] : ["second"];
+    const data = path.endsWith("upload-url") || path.endsWith("first/download-url")
+      ? { storage_backend: "local" }
+      : path.endsWith("second/download-url")
+        ? { download_url: "https://images.test/second" }
+        : { items: ids.map((id) => ({
+          id, user_id: "test-user", original_filename: id + ".png",
+          mime_type: "image/png", created_at: new Date().toISOString(),
+        })), total: ids.length, page: 1 };
     return route.fulfill({
-      contentType: "application/json",
+      contentType: isLocal ? "image/png" : "application/json",
       headers: { "access-control-allow-origin": "*" },
-      body: JSON.stringify(data),
+      body: isLocal ? png : JSON.stringify(data),
     });
   });
   const page = await openSidePanel(context, await getExtensionId(context));
+  await page.getByRole("navigation").getByRole("link", { name: "素材库", exact: true }).click();
+  await page.getByRole("link", { name: "图片素材", exact: true }).click();
+  await page.getByLabel("选择上传图片", { exact: true }).setInputFiles({ name: "first.png", mimeType: "image/png", buffer: png });
+  await expect(page.getByText("图片上传成功", { exact: true })).toBeVisible();
+  await expect(page.getByAltText("first.png", { exact: true })).toHaveAttribute("src", /^blob:/);
   await page
     .getByRole("navigation")
     .getByRole("link", { name: "创作", exact: true })
@@ -266,6 +280,12 @@ test("publication originals remain ordered and downloadable after deleting the d
     page.getByRole("status").filter({ hasText: /^已保存$/ }),
   ).toBeVisible();
   await page.getByRole("button", { name: "准备发布 →", exact: true }).click();
+  await expect(page.getByAltText("配图 2", { exact: true })).toHaveAttribute("src", /^blob:/);
+  const exporting = page.waitForEvent("download");
+  await page.getByRole("button", { name: "导出完整发布包 ZIP", exact: true }).click();
+  const archive = unzipSync(readFileSync((await (await exporting).path())!));
+  expect(Buffer.from(archive["01.png"])).toEqual(r2Png);
+  expect(Buffer.from(archive["02.png"])).toEqual(png);
   await page
     .getByLabel("已发布链接", { exact: true })
     .fill("https://xhslink.com/a/originals");

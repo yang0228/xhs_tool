@@ -1,5 +1,6 @@
 import { zipSync, strToU8 } from "fflate";
-import { apiGet, assertIdentity, type ApiIdentity } from "./api";
+import { assertIdentity, type ApiIdentity } from "./api";
+import { getImageDownload, getLocalImage } from "./images";
 
 export type CardTemplate = "checklist" | "steps";
 export type CardPage = { title: string; body: string; image_id?: string };
@@ -163,11 +164,14 @@ export async function downloadImage(
   // A failed signed URL is never persisted. Ask the authorized API for a new URL
   // on each export, and refresh once if the object store says it has expired.
   for (let attempt = 0; attempt < 2; attempt++) {
-    const signed = await apiGet<{ download_url: string }>(
-      `/images/${encodeURIComponent(id)}/download-url`,
-      undefined,
-      identity,
-    );
+    const signed = await getImageDownload(id, undefined, identity);
+    if (signed.storage_backend === "local") {
+      const blob = await getLocalImage(id, undefined, identity);
+      if (!imageExtensions[blob.type] || !blob.size)
+        throw new Error("本地图片为空或格式不受支持。");
+      checkSize(MAX_BYTES - remaining + blob.size);
+      return blob;
+    }
     if (!/^https?:\/\//i.test(signed.download_url))
       throw new Error("图片下载地址无效。");
     let response: Response;

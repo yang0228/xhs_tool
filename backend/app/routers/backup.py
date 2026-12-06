@@ -1,6 +1,6 @@
 """Owner-scoped encrypted record snapshots and non-destructive transactional import.
 
-Image rows contain object-storage references; object bytes are not copied. Client
+Image rows contain file references; image bytes are not copied. Client
 master keys are deliberately absent from this API's accepted schema.
 """
 from __future__ import annotations
@@ -25,6 +25,7 @@ from ..models.draft import Draft
 from ..models.published_post import PublishedPost
 from ..models.post_analytics import PostAnalytics
 from ..schemas.creator import EncryptedEnvelope, ProfileResponse
+from ..services.local_images import image_path, local_file
 
 router = APIRouter(prefix="/backup", tags=["backup"])
 MODELS = {"materials": Material, "images": Image, "drafts": Draft,
@@ -103,11 +104,21 @@ def validate_records(snapshot: Snapshot, user_id: UUID):
             if "user_id" in columns and values.get("user_id") != user_id:
                 invalid(f"Foreign owner in {table}")
             if table == "images":
+                backend = values.setdefault('storage_backend', 'r2')
+                if backend not in ('r2', 'local'):
+                    invalid('Unsupported image storage backend')
+                if backend == 'local':
+                    if values.get('r2_key') is not None or values.get('r2_url') is not None:
+                        invalid('Local images cannot contain R2 references')
+                    if values['mime_type'] not in ('image/jpeg', 'image/png', 'image/webp', 'image/gif'):
+                        invalid('Unsupported local image type')
+                    parsed[table].append(values)
+                    continue
                 # R2/S3 keys are raw object names, not URL paths. Never unquote
                 # percent escapes: signing/public URL generation quotes those
                 # literal bytes. The owner namespace itself must be canonical.
-                key = values["r2_key"]
-                if (not key.startswith(f"users/{user_id}/")
+                key = values.get('r2_key')
+                if (not key or values.get('r2_url') is None or not key.startswith(f"users/{user_id}/")
                         or any(part in ("", ".", "..") for part in key.split("/"))
                         or "\\" in key or any(ord(char) < 32 or ord(char) == 127 for char in key)):
                     invalid("Image storage key must belong to this account's canonical namespace")
@@ -194,7 +205,8 @@ async def restore_backup(snapshot: Snapshot, db=Depends(get_db), user: User = De
         # also keeps concurrent overlapping backups free of lock-order deadlocks.
         locks = {f"backup:{user.id}"}
         locks.update(f"{user.id}:{item['content_hash']}" for item in records["materials"])
-        locks.update(item["r2_key"] for item in records["images"])
+        locks.update(f"local-image:{item['id']}" if item['storage_backend'] == 'local' else item['r2_key']
+                     for item in records['images'])
         locks.update(str(item["id"]) for item in records["drafts"])
         for key in sorted(locks):
             await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key})
@@ -217,10 +229,16 @@ async def restore_backup(snapshot: Snapshot, db=Depends(get_db), user: User = De
                         existing = hashes.get(content_hash)
                         if existing is None:
                             existing = (await db.execute(select(Material).where(Material.user_id == user.id, Material.content_hash == content_hash))).scalars().first()
-                    if existing is None and model is Image:
-                        existing = (await db.execute(select(Image).where(Image.r2_key == values["r2_key"]))).scalar_one_or_none()
-                        if existing is not None and existing.user_id != user.id:
-                            raise HTTPException(409, "Image storage key belongs to another account")
+                    if model is Image:
+                        backend = values['storage_backend']
+                        if existing is not None and existing.storage_backend != backend:
+                            raise HTTPException(409, '图片编号对应的存储位置不同')
+                        if existing is None and backend == 'r2':
+                            existing = (await db.execute(select(Image).where(Image.r2_key == values['r2_key']))).scalar_one_or_none()
+                            if existing is not None and existing.user_id != user.id:
+                                raise HTTPException(409, "Image storage key belongs to another account")
+                        if existing is None and backend == 'local' and not local_file(image_path(user.id, values['id'])):
+                            invalid('本地图片文件缺失，请先将图片目录恢复到后端配置的位置')
                     if model is Draft:
                         values["material_id"] = await link("materials", values.get("material_id"))
                         values["image_ids"] = [str(await link("images", value)) for value in values.get("image_ids", [])]

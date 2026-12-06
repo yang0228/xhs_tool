@@ -65,14 +65,15 @@ async function request<T>(
       throw new ApiError("账户或后端已切换，请重新打开草稿。", 0);
     }
     controller.signal.throwIfAborted();
+    const binary = body instanceof Blob;
     const headers: Record<string, string> = {
-      "Content-Type": "application/json",
+      "Content-Type": binary ? body.type : "application/json",
     };
     if (settings.apiKey) headers.Authorization = "Bearer " + settings.apiKey;
     const response = await fetch(settings.backendUrl + path, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: binary ? body : body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });
     await checkIdentity();
@@ -106,6 +107,9 @@ async function request<T>(
 }
 const jsonResponse = async <T>(response: Response): Promise<T> =>
   response.status === 204 ? (undefined as T) : response.json();
+export function apiGetBlob(path: string, signal?: AbortSignal, identity?: ApiIdentity): Promise<Blob> {
+  return request(path, "GET", undefined, (response) => response.blob(), signal, identity);
+}
 export function apiGet<T>(
   path: string,
   signal?: AbortSignal,

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { ImageRecord, PaginatedResponse } from "../../shared/types";
 import { apiDelete, apiGet, apiPost, type ApiIdentity } from "../lib/api";
+import { getImagePreviewUrl } from "../lib/images";
 import { readSettings } from "../lib/settings";
 import { EmptyState, ErrorNotice, PageHeading } from "../components/UI";
 
@@ -25,13 +26,9 @@ function ImagePreview({
     const controller = new AbortController();
     setUrl("");
     setError(null);
-    apiGet<{ download_url: string }>(
-      `/images/${image.id}/download-url`,
-      controller.signal,
-      identity,
-    )
-      .then((result) => {
-        if (!controller.signal.aborted) setUrl(result.download_url);
+    getImagePreviewUrl(image.id, controller.signal, identity)
+      .then((previewUrl) => {
+        if (!controller.signal.aborted) setUrl(previewUrl);
       })
       .catch((error) => {
         if (!controller.signal.aborted) setError(message(error));
@@ -155,28 +152,38 @@ export default function Images() {
       }
       controller.signal.throwIfAborted();
       setStatus("正在上传图片…");
-      const signed = await apiPost<{ upload_url: string; r2_key: string }>(
+      const target = await apiPost<
+        { storage_backend: "local" } |
+        { storage_backend?: "r2"; upload_url: string; r2_key: string }
+      >(
         "/images/upload-url",
         { filename: file.name, mime_type: file.type, file_size: file.size },
         controller.signal,
         account,
       );
-      const response = await fetch(signed.upload_url, {
-        method: "PUT",
-        body: file,
-        headers: { "Content-Type": file.type },
-        signal: controller.signal,
-      });
-      if (!response.ok)
-        throw new Error(`图片上传失败 (${response.status})，请重试。`);
-      controller.signal.throwIfAborted();
-      setStatus("正在确认图片…");
-      await apiPost(
-        "/images/confirm",
-        { r2_key: signed.r2_key, ...dimensions },
-        controller.signal,
-        account,
-      );
+      if (target.storage_backend === "local") {
+        const query = new URLSearchParams({ image_id: crypto.randomUUID(), filename: file.name });
+        if (dimensions.width) query.set("width", String(dimensions.width));
+        if (dimensions.height) query.set("height", String(dimensions.height));
+        await apiPost(`/images/local?${query}`, file, controller.signal, account);
+      } else {
+        const response = await fetch(target.upload_url, {
+          method: "PUT",
+          body: file,
+          headers: { "Content-Type": file.type },
+          signal: controller.signal,
+        });
+        if (!response.ok)
+          throw new Error(`图片上传失败 (${response.status})，请重试。`);
+        controller.signal.throwIfAborted();
+        setStatus("正在确认图片…");
+        await apiPost(
+          "/images/confirm",
+          { r2_key: target.r2_key, ...dimensions },
+          controller.signal,
+          account,
+        );
+      }
       if (mounted.current) {
         setStatus("图片上传成功");
         if (page !== 1) setPage(1);

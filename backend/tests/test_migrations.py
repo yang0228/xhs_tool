@@ -27,6 +27,7 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
         feature=revision('c42a7d109e81_creator_workflow.py')
         workbench=revision('d18e97ac2140_creator_workbench.py')
         rag=revision('e32b476190a8_material_rag_indexes.py')
+        local=revision('51ba93f0c217_local_image_storage.py')
         def run(conn,fn):
             with Operations.context(MigrationContext.configure(conn)):
                 fn()
@@ -54,6 +55,18 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(row['encrypted_context'])
                 await conn.run_sync(run,rag.upgrade)
                 self.assertEqual((await conn.execute(text('SELECT count(*) FROM material_rag_indexes'))).scalar_one(),0)
+                image = uuid4()
+                await conn.execute(text("INSERT INTO images(id,user_id,r2_key,r2_url,mime_type) VALUES (:id,:owner,'example/key','https://example.test/img','image/png')"), {'id':image, 'owner':owner})
+                await conn.execute(text('UPDATE drafts SET image_ids = ARRAY[CAST(:id AS varchar)]'), {'id':str(image)})
+                await conn.run_sync(run,local.upgrade)
+                row = (await conn.execute(text('SELECT id,storage_backend,r2_key,r2_url FROM images'))).one()
+                self.assertEqual(tuple(row), (image, 'r2', 'example/key', 'https://example.test/img'))
+                self.assertEqual((await conn.execute(text('SELECT image_ids FROM drafts'))).scalar_one(), [str(image)])
+                with self.assertRaisesRegex(RuntimeError, 'Local images exist'):
+                    async with conn.begin_nested():
+                        await conn.execute(text("INSERT INTO images(id,user_id,storage_backend,mime_type) VALUES (:id,:owner,'local','image/png')"), {'id':uuid4(), 'owner':owner})
+                        await conn.run_sync(run,local.downgrade)
+                await conn.run_sync(run,local.downgrade)
                 await conn.run_sync(run,rag.downgrade)
                 await conn.run_sync(run,workbench.downgrade)
                 await conn.execute(text("UPDATE users SET api_key_prefix='longerprefix'"))

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { ImageRecord, PaginatedResponse } from "../../shared/types";
 import { apiGet, apiPost, apiPostStream } from "../lib/api";
+import { getImagePreviewUrl } from "../lib/images";
 import type { DraftDocument } from "../lib/drafts";
 import { useDraftEditor } from "../hooks/useDraftEditor";
 import { useAppStore } from "../stores/appStore";
@@ -67,12 +68,8 @@ export default function Editor() {
         const entries = await Promise.all(
           data.items.map(async (img) => {
             try {
-              const signed = await apiGet<{ download_url: string }>(
-                "/images/" + img.id + "/download-url",
-                controller.signal,
-                editor.identity,
-              );
-              return [img.id, signed.download_url] as const;
+              const url = await getImagePreviewUrl(img.id, controller.signal, editor.identity);
+              return [img.id, url] as const;
             } catch (e) {
               if (!controller.signal.aborted)
                 setImageError(e instanceof Error ? e.message : "图片预览失败");

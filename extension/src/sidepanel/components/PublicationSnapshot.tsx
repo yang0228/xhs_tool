@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PublishedPost } from "../../shared/types";
-import type { DraftDocument } from "../lib/drafts";
-import { decodePublicationSnapshot } from "../lib/publication";
+import { decodePublicationSnapshot, type PublicationSnapshotDocument } from "../lib/publication";
 import { downloadImage, renderCards } from "../lib/cards";
 import { assertIdentity, type ApiIdentity } from "../lib/api";
 import { ErrorNotice } from "./UI";
@@ -13,7 +12,7 @@ export default function PublicationSnapshot({
   post: PublishedPost;
   identity: ApiIdentity;
 }) {
-  const [doc, setDoc] = useState<DraftDocument | null>(null),
+  const [doc, setDoc] = useState<PublicationSnapshotDocument | null>(null),
     [error, setError] = useState<string | null>(null),
     [urls, setUrls] = useState<string[]>([]),
     [originals, setOriginals] = useState<{ url: string; extension: string }[]>(
@@ -104,6 +103,10 @@ export default function PublicationSnapshot({
                   const blobs = await renderCards(
                     doc.context!.cards!,
                     identity,
+                    {
+                      imagePosition: doc.card_image_position,
+                      showTemplateHeading: doc.card_template_heading,
+                    },
                   );
                   await assertIdentity(identity);
                   if (active.current)

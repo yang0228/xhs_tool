@@ -5,7 +5,7 @@ import { getExtensionId, openSidePanel } from "./helpers";
 
 test("personal creation loop includes evidence, real Canvas, ZIP, snapshot and review", async ({
   context,
-}) => {
+}, testInfo) => {
   const page = await openSidePanel(context, await getExtensionId(context));
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -62,20 +62,189 @@ test("personal creation loop includes evidence, real Canvas, ZIP, snapshot and r
   await page.getByRole("button", { name: "采用带引用建议" }).click();
   await expect(page.locator("#draft-content")).toHaveValue(/清单.*\[1\]/);
   await page.getByLabel("创作状态", { exact: true }).selectOption("ready");
-  await page
-    .getByRole("button", { name: "从当前标题和正文生成", exact: true })
-    .click();
-  await expect(page.getByLabel("第 1 页标题", { exact: true })).toHaveValue(
-    "清单怎样帮助我安排一天",
+  const coverPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO47hsEAAN1AXeNfMKaAAAAAElFTkSuQmCC",
+    "base64",
   );
+  const otherPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPwLIkGAAIiARmeb/beAAAAAElFTkSuQmCC",
+    "base64",
+  );
+  await context.route("http://localhost:8000/api/images**", (route) => {
+    if (route.request().method() === "OPTIONS") return route.fallback();
+    const pathname = new URL(route.request().url()).pathname;
+    const headers = { "access-control-allow-origin": "*" };
+    if (pathname.endsWith("/content")) return route.fulfill({
+      headers,
+      body: pathname.endsWith("/cover-image/content") ? coverPng : otherPng,
+      contentType: "image/png",
+    });
+    return route.fulfill({ headers, json: pathname.endsWith("/download-url")
+      ? { storage_backend: "local" }
+      : { items: [
+        { id: "cover-image", original_filename: "封面图片.png" },
+        { id: "other-image", original_filename: "配图.png" },
+      ], total: 2, page: 1 },
+    });
+  });
+  const studio = page.getByRole("region", { name: "图文卡片工作台", exact: true });
+  const coverImages = studio.getByRole("group", { name: "封面配图", exact: true });
+  await expect(studio.getByRole("button", { name: "从图片库选图", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "选择配图", exact: true }).click();
+  await page.getByRole("button", { name: "选择图片 配图.png", exact: true }).click();
+  await page.getByRole("button", { name: "选择图片 封面图片.png", exact: true }).click();
+  await page.getByRole("button", { name: "收起图片库", exact: true }).click();
+  const selectedImages = page.getByRole("group", { name: "已选配图", exact: true });
+  await expect(selectedImages.getByRole("img")).toHaveCount(2);
+  await expect(selectedImages.getByText(/^配图 [12]/)).toHaveCount(0);
+  const coverThumbnail = coverImages.getByRole("button", { name: "封面图片.png", exact: true });
+  await expect(coverThumbnail.locator("img")).toHaveAttribute("src", /^blob:/);
+  await expect(coverImages.getByRole("button", { name: "配图.png", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const noCover = coverImages.getByRole("button", { name: "无配图", exact: true });
+  await noCover.click();
+  await expect(noCover).toHaveAttribute("aria-pressed", "true");
+  await coverThumbnail.click();
+  await expect(coverThumbnail).toHaveAttribute("aria-pressed", "true");
+  const imageCard = page.locator(".card").filter({ has: page.getByRole("heading", { name: /^配图 ·/ }) });
+  const expectCardsAligned = async () => {
+    const [studioBox, imageBox] = await Promise.all([studio.boundingBox(), imageCard.boundingBox()]);
+    expect(studioBox!.x).toBeCloseTo(imageBox!.x, 0);
+    expect(studioBox!.width).toBeCloseTo(imageBox!.width, 0);
+  };
+  await expectCardsAligned();
+  const stylePicker = studio.locator(".card-style-picker");
+  const previewButton = studio.getByRole("button", { name: "生成预览", exact: true });
+  const pickerRows = stylePicker.locator(".card-style-options");
+  const expectPickerEdges = async (left: number, right: number) => {
+    for (const row of await pickerRows.all()) {
+      const box = (await row.boundingBox())!;
+      expect(box.x).toBeCloseTo(left, 0);
+      expect(box.x + box.width).toBeCloseTo(right, 0);
+    }
+  };
+  const sidePanelSize = page.viewportSize()!;
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expectCardsAligned();
+  const studioTitle = await studio.getByRole("heading", { name: "图文卡片", exact: true }).boundingBox();
+  const buttonBox = await previewButton.boundingBox();
+  await expectPickerEdges(studioTitle!.x, buttonBox!.x + buttonBox!.width);
+  await page.setViewportSize(sidePanelSize);
+  await stylePicker.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await stylePicker.screenshot({ path: testInfo.outputPath("card-style-picker.png") });
+  for (const name of ["卡片模板", "卡片配色"]) {
+    const group = studio.getByRole("group", { name });
+    const row = group.locator(".card-style-options");
+    const previous = group.getByRole("button", { name: `上一组${name}` });
+    const next = group.getByRole("button", { name: `下一组${name}` });
+    await expect(previous).toBeDisabled();
+    await expect(next).toBeEnabled();
+    await expect(row).toBeVisible();
+    const layout = await row.evaluate((el) => {
+      const { right, width } = el.getBoundingClientRect();
+      const gap = parseFloat(getComputedStyle(el).columnGap);
+      const cards = Array.from(el.children, (card) => card.getBoundingClientRect());
+      return {
+        cardWidth: cards[0].width,
+        thirdOfRow: (width - 2 * gap) / 3,
+        visible: cards.filter((card) => card.right <= right + 1).length,
+      };
+    });
+    expect(layout.visible).toBe(3);
+    expect(layout.cardWidth).toBeCloseTo(layout.thirdOfRow, 1);
+    await next.click();
+    await expect.poll(() => row.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    await previous.click();
+    await expect.poll(() => row.evaluate((el) => el.scrollLeft)).toBe(0);
+    await row.hover();
+    await page.mouse.wheel(2000, 0);
+    await expect(next).toBeDisabled();
+  }
+  await studio.getByText("海报", { exact: true }).click();
+  await studio.getByText("午夜蓝", { exact: true }).click();
+  await expect(studio.getByRole("radio", { name: "海报", exact: true })).toBeChecked();
+  await expect(studio.getByRole("radio", { name: "午夜蓝", exact: true })).toBeChecked();
+  const demos = studio.locator(".card-style-picker img");
+  await expect(demos).toHaveCount(18);
+  await demos.evaluateAll((images) => Promise.all(images.map((img) => (img as HTMLImageElement).decode())));
+  await expect(previewButton).toHaveClass(/\bbtn-primary\b/);
+  expect(await previewButton.evaluate((button) =>
+    Math.abs(button.getBoundingClientRect().right - button.parentElement!.getBoundingClientRect().right) < 1
+  )).toBe(true);
+  await expect(studio.getByRole("button", { name: "从当前标题和正文生成", exact: true, includeHidden: true })).toHaveCount(0);
+  await previewButton.click();
+  await expect(studio.getByAltText("标题卡片预览", { exact: true })).toBeVisible();
+  await expect(studio.getByAltText("正文卡片 1预览", { exact: true })).toBeVisible();
+  const coverCard = await studio.getByRole("figure").first().boundingBox();
+  await expectPickerEdges(coverCard!.x, coverCard!.x + coverCard!.width);
+  await page.getByRole("button", { name: "上移配图 2", exact: true }).click();
+  await page.getByRole("button", { name: "下移配图 1", exact: true }).click();
+  await expect(coverThumbnail).toHaveAttribute("aria-pressed", "true");
+  await studio.getByText("卡片设置", { exact: true }).click();
+  const fullBody = Array.from({ length: 14 }, (_, i) => `保留正文段落 ${i + 1}`).join("\n");
+  const firstBody = studio.getByLabel("第 2 页正文", { exact: true });
+  const nextBody = studio.getByLabel("第 3 页正文", { exact: true });
+  await firstBody.fill(fullBody);
+  const bodyThumbnail = studio.getByRole("group", { name: "第 2 页配图", exact: true })
+    .getByRole("button", { name: "配图.png", exact: true });
+  await expect(bodyThumbnail.locator("img")).toHaveAttribute("src", /^blob:/);
+  await bodyThumbnail.click();
+  await previewButton.click();
+  await expect(studio.getByAltText("正文卡片 2预览", { exact: true })).toBeVisible();
+  expect((await firstBody.inputValue()) + (await nextBody.inputValue())).toBe(fullBody);
+  await expect(bodyThumbnail).toHaveAttribute("aria-pressed", "true");
+  await expect(studio.getByLabel("第 2 页标题", { exact: true })).toHaveValue("");
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^已保存$/ })).toBeVisible();
+  await page.reload();
+  await page.getByRole("link", { name: "创作", exact: true }).click();
+  await page.getByRole("heading", { name: "清单怎样帮助我安排一天", exact: true }).click();
+  await expect(studio.getByRole("radio", { name: "海报", exact: true })).toBeChecked();
+  await expect(studio.getByRole("radio", { name: "午夜蓝", exact: true })).toBeChecked();
+  for (const row of await studio.locator(".card-style-options").all()) {
+    expect(await row.evaluate((el) => {
+      const viewport = el.getBoundingClientRect();
+      const selected = el.querySelector("label:has(input:checked)")!.getBoundingClientRect();
+      return selected.left >= viewport.left - 1 && selected.right <= viewport.right + 1;
+    })).toBe(true);
+  }
+  await expect(page.getByLabel("第 1 页标题", { exact: true })).toBeHidden();
   await page.getByRole("button", { name: "生成预览", exact: true }).click();
-  await expect(page.getByAltText("第 1 页卡片预览")).toBeVisible();
-  await expect(page.getByAltText("第 2 页卡片预览")).toBeVisible();
+  await expect(page.getByAltText("标题卡片预览", { exact: true })).toBeVisible();
+  const coverPixel = await page.getByAltText("标题卡片预览", { exact: true }).evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(img, 0, 0);
+    return {
+      leftImage: Array.from(ctx.getImageData(0, 0, 1, 1).data),
+      rightImage: Array.from(ctx.getImageData(img.naturalWidth - 1, 0, 1, 1).data),
+      banner: Array.from(ctx.getImageData(32, 400, 1, 1).data),
+      background: Array.from(ctx.getImageData(32, 1300, 1, 1).data),
+    };
+  });
+  expect(coverPixel).toEqual({
+    leftImage: [215, 77, 82, 255],
+    rightImage: [215, 77, 82, 255],
+    banner: [165, 202, 255, 255],
+    background: [24, 36, 60, 255],
+  });
+  const bodyPreview = page.getByAltText("正文卡片 1预览", { exact: true });
+  await expect(bodyPreview).toBeVisible();
+  expect(await bodyPreview.evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.drawImage(img, 0, 0, 1, 1, 0, 0, 1, 1);
+    ctx.drawImage(img, img.naturalWidth - 1, 0, 1, 1, 1, 0, 1, 1);
+    return Array.from(ctx.getImageData(0, 0, 2, 1).data);
+  })).toEqual([73, 116, 91, 255, 73, 116, 91, 255]);
+  await expect(page.getByAltText("正文卡片 2预览", { exact: true })).toBeVisible();
   await page
-    .getByAltText("第 1 页卡片预览")
+    .getByAltText("标题卡片预览", { exact: true })
     .screenshot({ path: "/tmp/xhs-workbench-cover.png" });
   await page
-    .getByAltText("第 2 页卡片预览")
+    .getByAltText("正文卡片 1预览", { exact: true })
     .screenshot({ path: "/tmp/xhs-workbench-body.png" });
   await page.screenshot({
     path: "/tmp/xhs-workbench-editor-390.png",
@@ -92,13 +261,11 @@ test("personal creation loop includes evidence, real Canvas, ZIP, snapshot and r
       .evaluate((el) => el.scrollWidth <= el.clientWidth),
   ).toBe(true);
   await page.getByRole("button", { name: "准备发布 →", exact: true }).click();
-  await page
-    .getByRole("checkbox", { name: "我已逐条核对本篇素材引用" })
-    .check();
+  const exportZip = page.getByRole("button", { name: "导出完整发布包 ZIP", exact: true });
+  await expect(exportZip).toBeVisible();
+  await page.getByRole("checkbox", { name: "我已逐条核对本篇素材引用" }).check();
   const download = page.waitForEvent("download");
-  await page
-    .getByRole("button", { name: "导出完整发布包 ZIP", exact: true })
-    .click();
+  await exportZip.click();
   const zipped = await download;
   await zipped.saveAs("/tmp/xhs-workbench-publication.zip");
   const files = unzipSync(readFileSync("/tmp/xhs-workbench-publication.zip"));
@@ -108,6 +275,7 @@ test("personal creation loop includes evidence, real Canvas, ZIP, snapshot and r
     137, 80, 78, 71, 13, 10, 26, 10,
   ]);
   expect(files["02.png"].byteLength).toBeGreaterThan(1000);
+  expect(files["03.png"].byteLength).toBeGreaterThan(1000);
   const publishedAt = await page.evaluate(() => {
     const d = new Date(Date.now() - 25 * 3600000);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
@@ -204,9 +372,14 @@ test("personal creation loop includes evidence, real Canvas, ZIP, snapshot and r
     page.getByRole("heading", { name: "清单怎样帮助我安排一天", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "预览历史图文", exact: true }).click();
-  await expect(
-    page.getByAltText("发布时图文 1", { exact: true }),
-  ).toBeVisible();
+  const snapshotCover = page.getByAltText("发布时图文 1", { exact: true });
+  await expect(snapshotCover).toBeVisible();
+  expect(await snapshotCover.evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.drawImage(img, 0, 0, 1, 1, 0, 0, 1, 1);
+    return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+  })).toEqual([215, 77, 82, 255]);
   expect(errors).toEqual([]);
 });
 
@@ -275,6 +448,12 @@ test("local and R2 images keep their previews, ZIP order and publication origina
   await page
     .getByRole("button", { name: "选择图片 first.png", exact: true })
     .click();
+  const selectedImages = page.getByRole("group", { name: "已选配图", exact: true });
+  await expect(selectedImages.getByAltText("first.png")).toHaveAttribute("src", /^blob:/);
+  await expect(selectedImages.getByAltText("second.png")).toHaveAttribute("src", "https://images.test/second");
+  const coverImages = page.getByRole("group", { name: "封面配图", exact: true });
+  await expect(coverImages.getByRole("button", { name: "second.png", exact: true }).locator("img"))
+    .toHaveAttribute("src", "https://images.test/second");
   await page.getByRole("button", { name: "保存草稿", exact: true }).click();
   await expect(
     page.getByRole("status").filter({ hasText: /^已保存$/ }),

@@ -39,6 +39,7 @@ function installCanvas() {
     drawImage() {},
     save() {},
     restore() {},
+    translate() {},
     rect() {},
     clip() {},
   };
@@ -97,6 +98,7 @@ describe("card pagination", () => {
       () => 10,
     );
     expect(pages.map((p) => p.body)).toEqual(["", "甲\n\n乙", "丙", "丁"]);
+    expect(pages.map((p) => p.title)).toEqual(["标题", "", "", ""]);
   });
 
   it("rejects unrenderable graphemes instead of silently clipping them", () => {
@@ -105,6 +107,25 @@ describe("card pagination", () => {
 });
 
 describe("card rendering safety", () => {
+  it("keeps editable titles without adding template headings", async () => {
+    const context = document.createElement("canvas").getContext("2d")!;
+    const drawText = vi.spyOn(context, "fillText");
+
+    await renderCards(design);
+
+    const captions = drawText.mock.calls.map(([text]) => text);
+    expect(captions).toContain("封面");
+    expect(captions).toContain("正文");
+    expect(captions).not.toContain("创作手记  /  NOTES");
+    expect(captions).not.toContain("把要点写清楚  /  CHECKLIST");
+
+    drawText.mockClear();
+    await renderCards(design, undefined, { showTemplateHeading: true });
+    const historicalCaptions = drawText.mock.calls.map(([text]) => text);
+    expect(historicalCaptions).toContain("创作手记  /  NOTES");
+    expect(historicalCaptions).toContain("把要点写清楚  /  CHECKLIST");
+  });
+
   it("waits for font readiness before returning PNGs", async () => {
     let ready!: () => void;
     Object.defineProperty(document, "fonts", {
@@ -337,7 +358,7 @@ describe("publication ZIP", () => {
     ).rejects.toThrow(/100 MB/);
   });
 
-  it("omits the original once it is embedded into a numbered card", async () => {
+  it("embeds a top photo in the ZIP and keeps bottom placement for old snapshots", async () => {
     vi.stubGlobal("fetch", async (url: string) =>
       url.startsWith(identity.backendUrl)
         ? Response.json({ download_url: "https://images.test/picture" })
@@ -350,23 +371,26 @@ describe("publication ZIP", () => {
       height: 200,
       close() {},
     }));
+    const drawImage = vi.spyOn(document.createElement("canvas").getContext("2d")!, "drawImage");
+    const cards = {
+      ...design,
+      pages: [{ title: "封面", body: "", image_id: "picture" }],
+    };
     const blob = await buildPublicationZip(
       {
         title: "标题",
         content: "正文",
         image_ids: ["picture"],
-        context: {
-          cards: {
-            ...design,
-            pages: [{ title: "封面", body: "", image_id: "picture" }],
-          },
-        },
+        context: { cards },
       },
       identity,
     );
     expect(
       Object.keys(unzipSync(new Uint8Array(await blob.arrayBuffer()))),
     ).toEqual(["title.txt", "content.txt", "sources.md", "01.png"]);
+    expect(drawImage.mock.calls[0].slice(5)).toEqual([0, 0, 1080, 370]);
+    await renderCards(cards, identity, { imagePosition: "bottom" });
+    expect(drawImage.mock.calls[1].slice(1)).toEqual([277.5, 940, 525, 350]);
   });
 
   it("keeps the clicked document version if its object changes during export", async () => {

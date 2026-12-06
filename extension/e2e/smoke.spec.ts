@@ -20,6 +20,8 @@ test("real extension loads and navigation works at narrow width", async ({
       .getByRole("link", { name, exact: true })
       .click();
     if (name === "素材库" || name === "创作") {
+      await expect(page.getByRole("heading", { name: name === "素材库" ? "素材库" : "草稿", exact: true })).toBeVisible();
+      await expect(page.locator(".page-heading-line > .row")).toBeVisible();
       const tools = await page.locator(".page-tools").boundingBox();
       const actions = await page.locator(".page-heading-line > .row").boundingBox();
       expect(actions!.y).toBeGreaterThan(tools!.y + tools!.height);

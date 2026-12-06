@@ -324,6 +324,7 @@ it("does not split a 100-page design into an unsaveable draft", async () => {
       onChange={onChange}
     />,
   );
+  fireEvent.click(screen.getByText("卡片设置"));
   expect(screen.getByRole("button", { name: "拆分第 1 页" })).toBeDisabled();
   expect(screen.getByText(/最多 100 页/)).toBeInTheDocument();
   expect(onChange).not.toHaveBeenCalled();

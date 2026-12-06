@@ -608,6 +608,33 @@ label > .field {
 .image-tile.selected {
   outline: 2px solid var(--accent);
 }
+.image-placeholder {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+.draft-image-thumbnail {
+  width: 72px;
+}
+.card-image-options {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 3px;
+  scrollbar-width: thin;
+}
+.card-image-options .image-tile {
+  flex: 0 0 72px;
+  aspect-ratio: 1;
+  font-size: 12px;
+}
+.card-image-options .image-tile.selected {
+  outline-offset: -2px;
+  font-weight: 650;
+}
 .metrics-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -3,7 +3,7 @@ import {
   cardSourceSignature,
   downloadBlob,
   paginateCards,
-  renderCards,
+  renderCardDesign,
   type CardDesign,
   type CardPage,
   MAX_CARD_PAGES,
@@ -11,20 +11,30 @@ import {
 import type { ApiIdentity } from "../lib/api";
 import { ErrorNotice } from "./UI";
 import CardStylePicker from "./CardStylePicker";
+import ImageThumbnail from "./ImageThumbnail";
 
 export type CardStudioProps = {
   title: string;
   content: string;
   imageIds: string[];
+  imagePreviews?: Record<string, { url?: string | null; name?: string }>;
   value?: CardDesign;
-  onChange: (value: CardDesign) => void;
+  onChange: (value: CardDesign | undefined) => void;
   identity?: ApiIdentity;
+};
+
+type RenderedCards = {
+  design: CardDesign;
+  identity?: ApiIdentity;
+  blobs: Blob[];
+  urls: string[];
 };
 
 export default function CardStudio({
   title,
   content,
   imageIds,
+  imagePreviews,
   value,
   onChange,
   identity,
@@ -32,8 +42,26 @@ export default function CardStudio({
   const [signature, setSignature] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ blobs: Blob[]; urls: string[] }>();
+  const [rendered, setRendered] = useState<RenderedCards>();
+  const [initialTemplate, setInitialTemplate] = useState<CardDesign["template"]>("checklist");
+  const [initialPalette, setInitialPalette] = useState<CardDesign["palette"]>("rose");
+  const [initialCoverImage, setInitialCoverImage] = useState<string | null>();
+  const template = value?.template ?? initialTemplate;
+  const palette = value?.palette ?? initialPalette;
+  const defaultCoverImage = initialCoverImage === null
+    ? undefined
+    : imageIds.find((id) => id === initialCoverImage) ?? imageIds[0];
+  const coverImage = value ? value.pages[0]?.image_id : defaultCoverImage;
+  const missingImage = value?.pages.findIndex((page) => page.image_id && !imageIds.includes(page.image_id)) ?? -1;
+  const preview = rendered &&
+    rendered.design === value &&
+    rendered.identity?.backendUrl === identity?.backendUrl &&
+    rendered.identity?.apiKey === identity?.apiKey &&
+    missingImage < 0
+    ? rendered
+    : undefined;
   const operation = useRef(0);
+  const refreshAfterDelete = useRef<CardDesign | undefined>(undefined);
   useEffect(() => {
     let active = true;
     setSignature("");
@@ -51,61 +79,55 @@ export default function CardStudio({
   }, [title, content]);
   useEffect(() => {
     operation.current++;
-    setPreview(undefined);
     setBusy(false);
     setError(null);
+    const next = refreshAfterDelete.current;
+    refreshAfterDelete.current = undefined;
+    if (next && next === value) void showPreview();
     return () => {
       operation.current++;
     };
-  }, [value, identity?.backendUrl, identity?.apiKey]);
+  }, [title, content, value, identity?.backendUrl, identity?.apiKey, coverImage, missingImage]);
+  useEffect(() => {
+    if (rendered && !preview) setRendered(undefined);
+  }, [rendered, preview]);
   useEffect(
     () => () => {
-      preview?.urls.forEach((url) => URL.revokeObjectURL(url));
+      rendered?.urls.forEach((url) => URL.revokeObjectURL(url));
     },
-    [preview],
+    [rendered],
   );
 
-  const generate = async () => {
+  async function showPreview(rebuild = false) {
     const current = ++operation.current;
     setBusy(true);
     setError(null);
     try {
-      await document.fonts.ready;
-      const hash = await cardSourceSignature(title, content);
-      const pages = paginateCards(title, content);
-      if (current === operation.current)
-        onChange({
-          template: value?.template || "checklist",
-          palette: value?.palette || "rose",
-          pages,
-          source_signature: hash,
-        });
-    } catch (e) {
-      if (current === operation.current)
-        setError(e instanceof Error ? e.message : "生成卡片失败");
-    } finally {
-      if (current === operation.current) setBusy(false);
-    }
-  };
-  const showPreview = async () => {
-    if (!value) return;
-    const current = ++operation.current;
-    setBusy(true);
-    setError(null);
-    try {
-      const blobs = await renderCards(value, identity);
-      if (current === operation.current)
-        setPreview({
-          blobs,
-          urls: blobs.map((blob) => URL.createObjectURL(blob)),
-        });
+      let design = rebuild ? undefined : value;
+      if (!design) {
+        await document.fonts.ready;
+        const sourceSignature = await cardSourceSignature(title, content);
+        if (current !== operation.current) return;
+        const pages = paginateCards(title, content);
+        if (coverImage) pages[0].image_id = coverImage;
+        design = { template, palette, pages, source_signature: sourceSignature };
+      }
+      const unavailable = design.pages.findIndex((page) => page.image_id && !imageIds.includes(page.image_id));
+      if (unavailable >= 0)
+        throw new Error(`第 ${unavailable + 1} 页的配图已从草稿移除，请重新选图或切换为无配图。`);
+
+      const { blobs, repaginatedPages } = await renderCardDesign(design, identity);
+      if (current !== operation.current) return;
+      if (repaginatedPages) design = { ...design, pages: repaginatedPages };
+      if (design !== value) onChange(design);
+      setRendered({ design, identity, blobs, urls: blobs.map((blob) => URL.createObjectURL(blob)) });
     } catch (e) {
       if (current === operation.current)
         setError(e instanceof Error ? e.message : "卡片预览失败");
     } finally {
       if (current === operation.current) setBusy(false);
     }
-  };
+  }
   const updatePage = (index: number, patch: Partial<CardPage>) => {
     if (value)
       onChange({
@@ -115,6 +137,42 @@ export default function CardStudio({
         ),
       });
   };
+  const imageOptions = (label: string, selected: string | undefined, select: (id?: string) => void) => (
+    <div className="stack" role="group" aria-label={label}>
+      <span className="field-label">{label}</span>
+      {selected && !imageIds.includes(selected) && (
+        <p className="help">配图已不在当前选择，请重新选图或切换为无配图。</p>
+      )}
+      {imageIds.length || selected ? (
+        <div className="card-image-options">
+          <button
+            type="button"
+            className={`image-tile${selected ? "" : " selected"}`}
+            aria-pressed={!selected}
+            onClick={() => select()}
+          >
+            无配图
+          </button>
+          {imageIds.map((id, index) => {
+            const preview = imagePreviews?.[id];
+            return (
+              <button
+                type="button"
+                key={id}
+                className={`image-tile${id === selected ? " selected" : ""}`}
+                aria-pressed={id === selected}
+                aria-label={preview?.name || `选择第 ${index + 1} 张配图`}
+                title={preview?.name}
+                onClick={() => select(id)}
+              >
+                <ImageThumbnail src={preview?.url} />
+              </button>
+            );
+          })}
+        </div>
+      ) : <p className="help">请先在草稿的「配图」中选图。</p>}
+    </div>
+  );
   const move = (index: number, offset: number) => {
     if (!value) return;
     const pages = [...value.pages];
@@ -143,10 +201,24 @@ export default function CardStudio({
       pages: [
         ...value.pages.slice(0, index),
         { ...page, body: page.body.slice(0, at) },
-        { title: page.title + "（续）", body: page.body.slice(at) },
+        { title: page.title ? page.title + "（续）" : "", body: page.body.slice(at) },
         ...value.pages.slice(index + 1),
       ],
     });
+  };
+  const removePage = (index: number) => {
+    if (!value) return;
+    const pages = value.pages.filter((_, i) => i !== index);
+    if (!pages.length) {
+      setInitialTemplate(value.template);
+      setInitialPalette(value.palette);
+      setInitialCoverImage(undefined);
+      onChange(undefined);
+      return;
+    }
+    const next = { ...value, pages };
+    if (preview) refreshAfterDelete.current = next;
+    onChange(next);
   };
 
   return (
@@ -156,22 +228,27 @@ export default function CardStudio({
         <span className="badge">1080 × 1440</span>
       </div>
       <p className="muted">
-        先生成分页，再调整每页文字。添加配图后可拆页腾出空间；预览通过后即可逐张下载
-        PNG。
+        从草稿生成标题卡片和正文卡片，正文较长时自动分页。
       </p>
       <p className="help">
         每篇最多 100 页；达到上限后请拆成多篇，原文会完整保留。
       </p>
       {value && signature && value.source_signature !== signature && (
         <div className="notice">
-          正文或标题已变化。现有卡片保留人工修改，请核对或重新生成。
-          <button
-            className="btn"
-            disabled={busy}
-            onClick={() => onChange({ ...value, source_signature: signature })}
-          >
-            保留卡片并确认已核对
-          </button>
+          正文或标题已变化。请核对现有卡片，或按最新内容重新排版。
+          <div className="row">
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => onChange({ ...value, source_signature: signature })}
+            >
+              保留卡片并确认已核对
+            </button>
+            <button type="button" className="btn" disabled={busy} onClick={() => void showPreview(true)}>
+              按最新内容重新排版
+            </button>
+          </div>
         </div>
       )}
       <ErrorNotice error={error} />
@@ -180,158 +257,145 @@ export default function CardStudio({
         className="stack"
         style={{ border: 0, padding: 0, minWidth: 0 }}
       >
-        <div className="row" style={{ flexWrap: "wrap" }}>
-          <button type="button" className="btn" onClick={() => void generate()}>
-            从当前标题和正文生成
+        <CardStylePicker
+          template={template}
+          palette={palette}
+          onTemplate={(next) => {
+            if (value) onChange({ ...value, template: next });
+            else setInitialTemplate(next);
+          }}
+          onPalette={(next) => {
+            if (value) onChange({ ...value, palette: next });
+            else setInitialPalette(next);
+          }}
+        />
+        {imageOptions("封面配图", coverImage, (id) => {
+          if (value) updatePage(0, { image_id: id });
+          else setInitialCoverImage(id ?? null);
+        })}
+        <div className="row justify-end">
+          <button type="button" className="btn btn-primary" onClick={() => void showPreview()}>
+            生成预览
           </button>
-          {value && (
-            <button
-              type="button"
-              className="btn secondary"
-              onClick={() => void showPreview()}
-            >
-              生成预览
-            </button>
-          )}
         </div>
+        {preview?.urls.map((url, index) => {
+          const name = index === 0 ? "标题卡片" : `正文卡片 ${index}`;
+          return (
+            <figure className="card stack" key={url}>
+              <figcaption>
+                <strong>{name}</strong>
+              </figcaption>
+              <img
+                src={url}
+                alt={`${name}预览`}
+                style={{
+                  width: "100%",
+                  maxWidth: 360,
+                  height: "auto",
+                  borderRadius: 12,
+                }}
+              />
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() =>
+                    downloadBlob(
+                      preview.blobs[index],
+                      `${String(index + 1).padStart(2, "0")}.png`,
+                    )
+                  }
+                >
+                  下载第 {index + 1} 页 PNG
+                </button>
+              </div>
+            </figure>
+          );
+        })}
         {value && (
-          <>
-            <CardStylePicker
-              template={value.template}
-              palette={value.palette}
-              onTemplate={(template) => onChange({ ...value, template })}
-              onPalette={(palette) => onChange({ ...value, palette })}
-            />
-            {value.pages.map((page, index) => (
-              <div className="card stack" key={index}>
-                <div className="row between">
-                  <strong>{index === 0 ? "封面" : `第 ${index + 1} 页`}</strong>
-                  <div className="row">
+          <details>
+            <summary>卡片设置</summary>
+            <div className="stack">
+              {value.pages.map((page, index) => (
+                <div className="card stack" key={index}>
+                  <div className="row between">
+                    <strong>{index === 0 ? "封面" : `第 ${index + 1} 页`}</strong>
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="text-button"
+                        aria-label={`第 ${index + 1} 页上移`}
+                        disabled={index === 0}
+                        onClick={() => move(index, -1)}
+                      >
+                        上移
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button"
+                        aria-label={`第 ${index + 1} 页下移`}
+                        disabled={index === value.pages.length - 1}
+                        onClick={() => move(index, 1)}
+                      >
+                        下移
+                      </button>
+                    </div>
+                  </div>
+                  <label>
+                    标题
+                    <input
+                      className="field"
+                      aria-label={`第 ${index + 1} 页标题`}
+                      placeholder={index > 0 ? "可选" : undefined}
+                      value={page.title}
+                      onChange={(e) =>
+                        updatePage(index, { title: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    正文
+                    <textarea
+                      className="field"
+                      rows={5}
+                      aria-label={`第 ${index + 1} 页正文`}
+                      value={page.body}
+                      onChange={(e) =>
+                        updatePage(index, { body: e.target.value })
+                      }
+                    />
+                  </label>
+                  {index > 0 && (imageIds.length > 0 || page.image_id) && imageOptions(
+                    `第 ${index + 1} 页配图`,
+                    page.image_id,
+                    (id) => updatePage(index, { image_id: id }),
+                  )}
+                  <div className="row between">
                     <button
                       type="button"
                       className="text-button"
-                      aria-label={`第 ${index + 1} 页上移`}
-                      disabled={index === 0}
-                      onClick={() => move(index, -1)}
+                      aria-label={`拆分第 ${index + 1} 页`}
+                      disabled={
+                        value.pages.length >= MAX_CARD_PAGES ||
+                        Array.from(page.body).length < 2
+                      }
+                      onClick={() => split(index)}
                     >
-                      上移
+                      拆为两页
                     </button>
                     <button
                       type="button"
                       className="text-button"
-                      aria-label={`第 ${index + 1} 页下移`}
-                      disabled={index === value.pages.length - 1}
-                      onClick={() => move(index, 1)}
+                      aria-label={`删除第 ${index + 1} 页`}
+                      onClick={() => removePage(index)}
                     >
-                      下移
+                      删除此页
                     </button>
                   </div>
                 </div>
-                <label>
-                  标题
-                  <input
-                    className="field"
-                    aria-label={`第 ${index + 1} 页标题`}
-                    value={page.title}
-                    onChange={(e) =>
-                      updatePage(index, { title: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  正文
-                  <textarea
-                    className="field"
-                    rows={5}
-                    aria-label={`第 ${index + 1} 页正文`}
-                    value={page.body}
-                    onChange={(e) =>
-                      updatePage(index, { body: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  配图
-                  <select
-                    className="field"
-                    aria-label={`第 ${index + 1} 页配图`}
-                    value={page.image_id || ""}
-                    onChange={(e) =>
-                      updatePage(index, {
-                        image_id: e.target.value || undefined,
-                      })
-                    }
-                  >
-                    <option value="">无配图</option>
-                    {page.image_id && !imageIds.includes(page.image_id) && (
-                      <option value={page.image_id}>
-                        配图已不在当前选择，请核对或移除
-                      </option>
-                    )}
-                    {imageIds.map((id, i) => (
-                      <option key={id} value={id}>
-                        已选图片 {i + 1}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="row between">
-                  <button
-                    type="button"
-                    className="text-button"
-                    aria-label={`拆分第 ${index + 1} 页`}
-                    disabled={
-                      value.pages.length >= MAX_CARD_PAGES ||
-                      Array.from(page.body).length < 2
-                    }
-                    onClick={() => split(index)}
-                  >
-                    拆为两页
-                  </button>
-                  <button
-                    type="button"
-                    className="text-button"
-                    aria-label={`删除第 ${index + 1} 页`}
-                    disabled={value.pages.length === 1}
-                    onClick={() =>
-                      onChange({
-                        ...value,
-                        pages: value.pages.filter((_, i) => i !== index),
-                      })
-                    }
-                  >
-                    删除此页
-                  </button>
-                </div>
-                {preview && (
-                  <>
-                    <img
-                      src={preview.urls[index]}
-                      alt={`第 ${index + 1} 页卡片预览`}
-                      style={{
-                        width: "100%",
-                        maxWidth: 360,
-                        height: "auto",
-                        borderRadius: 12,
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="btn secondary"
-                      onClick={() =>
-                        downloadBlob(
-                          preview.blobs[index],
-                          `${String(index + 1).padStart(2, "0")}.png`,
-                        )
-                      }
-                    >
-                      下载第 {index + 1} 页 PNG
-                    </button>
-                  </>
-                )}
-              </div>
-            ))}
-          </>
+              ))}
+            </div>
+          </details>
         )}
       </fieldset>
       {busy && (

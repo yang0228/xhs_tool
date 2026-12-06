@@ -50,6 +50,7 @@ export type PublicationDocument = {
 
 const MAX_BYTES = 100 * 1024 * 1024;
 export const MAX_CARD_PAGES = 100;
+const PAGE_LIMIT_ERROR = "图文卡片最多 100 页，请将正文拆成多篇，原文完整保留。";
 const FONT = '"Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
 const BODY_FONT = `42px ${FONT}`;
 const BODY_WIDTH = 800;
@@ -187,6 +188,13 @@ export async function cardSourceSignature(
   ).join("");
 }
 
+function appendBodyPages(pages: CardPage[], lines: string[], start = 0): void {
+  for (let i = start; i < lines.length; i += BODY_LINES) {
+    if (pages.length >= MAX_CARD_PAGES) throw new Error(PAGE_LIMIT_ERROR);
+    pages.push({ title: "", body: lines.slice(i, i + BODY_LINES).join("") });
+  }
+}
+
 export function paginateCards(
   title: string,
   content: string,
@@ -204,17 +212,7 @@ export function paginateCards(
     .replace(/\r\n?/g, "\n")
     .split(/\n?<!--\s*pagebreak\s*-->\n?|\f/);
   for (const section of sections) {
-    const lines = wrap(section, measure, BODY_WIDTH);
-    for (let i = 0; i < lines.length; i += BODY_LINES) {
-      if (pages.length >= MAX_CARD_PAGES)
-        throw new Error(
-          "图文卡片最多 100 页，请将正文拆成多篇；原文未被截断。",
-        );
-      pages.push({
-        title: `正文 ${pages.length}`,
-        body: lines.slice(i, i + BODY_LINES).join(""),
-      });
-    }
+    appendBodyPages(pages, wrap(section, measure, BODY_WIDTH));
   }
   return pages;
 }
@@ -380,10 +378,29 @@ function measureCardText(ctx: CanvasRenderingContext2D, page: CardPage, cover: b
   return { lineHeight, titleY, titleLines, bodyY, bodyCapacity, bodyLines };
 }
 
+function fitBodyImagePages(pages: CardPage[]): CardPage[] | undefined {
+  const fitted: CardPage[] = [];
+  let ctx: CanvasRenderingContext2D | undefined;
+  for (const [index, page] of pages.entries()) {
+    if (fitted.length >= MAX_CARD_PAGES) throw new Error(PAGE_LIMIT_ERROR);
+    if (index > 0 && page.image_id) {
+      ctx ??= canvasContext()[1];
+      const { titleLines, bodyLines, bodyCapacity } = measureCardText(ctx, page, false);
+      if (titleLines.length <= 2 && bodyLines.length > bodyCapacity) {
+        fitted.push({ ...page, body: bodyLines.slice(0, bodyCapacity).join("") });
+        appendBodyPages(fitted, bodyLines, bodyCapacity);
+        continue;
+      }
+    }
+    fitted.push(page);
+  }
+  return fitted.length > pages.length ? fitted : undefined;
+}
+
 export async function renderCardDesign(
   design: CardDesign,
   identity?: ApiIdentity,
-  { imagePosition = "bottom", showTemplateHeading = true }: CardRenderOptions = {},
+  { imagePosition = "top", showTemplateHeading = false }: CardRenderOptions = {},
 ) {
   const frozen = structuredClone(design);
   if (
@@ -393,7 +410,8 @@ export async function renderCardDesign(
   )
     throw new Error("卡片参数无效，请重新生成。");
   await readyFonts();
-  const pages = frozen.pages;
+  const repaginatedPages = fitBodyImagePages(frozen.pages);
+  const pages = repaginatedPages ?? frozen.pages;
   const blobs: Blob[] = [];
   const images = new Map<string, Blob>();
   let total = 0;
@@ -564,7 +582,7 @@ export async function renderCardDesign(
     checkSize(total);
     blobs.push(blob);
   }
-  return { blobs };
+  return { blobs, repaginatedPages };
 }
 
 export async function renderCards(

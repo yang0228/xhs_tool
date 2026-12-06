@@ -10,7 +10,28 @@ import { ErrorNotice, PageHeading } from "../components/UI";
 import CreatorBrief from "../components/CreatorBrief";
 import GroundedWriter from "../components/GroundedWriter";
 import CardStudio from "../components/CardStudio";
+import ImageThumbnail from "../components/ImageThumbnail";
 import { emptyContext } from "../lib/creator";
+
+function withDraftImages(doc: DraftDocument, imageIds: string[]): DraftDocument {
+  const next = { ...doc, image_ids: imageIds };
+  const context = doc.context;
+  const cards = context?.cards;
+  const cover = cards?.pages[0];
+  if (!context || !cards || !cover?.image_id || imageIds.includes(cover.image_id))
+    return next;
+
+  return {
+    ...next,
+    context: {
+      ...context,
+      cards: {
+        ...cards,
+        pages: [{ ...cover, image_id: imageIds[0] }, ...cards.pages.slice(1)],
+      },
+    },
+  };
+}
 
 export default function Editor() {
   const { id = "new" } = useParams();
@@ -20,22 +41,28 @@ export default function Editor() {
     (location.state as { seed?: DraftDocument; seedScope?: string } | null) ??
     {};
   const editor = useDraftEditor(id, seed, seedScope);
-  const { doc, setDoc, ready, status, error } = editor;
+  const { doc, setDoc, ready, status, error, identity } = editor;
   const [optimizationMode, setOptimizationMode] = useState<"polish" | "rewrite">("polish");
   const [aiBusy, setAiBusy] = useState("");
   const [suggestion, setSuggestion] = useState("");
   const [titles, setTitles] = useState<string[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
   const [previous, setPrevious] = useState<DraftDocument | null>(null);
-  const [preview, setPreview] = useState(false);
   const [images, setImages] = useState<ImageRecord[]>([]);
-  const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
+  const [imageUrls, setImageUrls] = useState<Record<string, string | null>>({});
+  const imageRequests = useRef(new Map<string, AbortController>());
   const [imageError, setImageError] = useState<string | null>(null);
   const [imagePage, setImagePage] = useState(1);
   const [imageTotal, setImageTotal] = useState(0);
   const [showImages, setShowImages] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const addToast = useAppStore((s) => s.addToast);
+  const imageNames = Object.fromEntries(images.map((image) => [image.id, image.original_filename]));
+  const coverImageId = doc.context?.cards?.pages[0]?.image_id;
+  useEffect(() => {
+    if (ready && coverImageId && !doc.image_ids.includes(coverImageId))
+      setDoc((current) => withDraftImages(current, current.image_ids));
+  }, [ready, coverImageId, doc.image_ids, setDoc]);
   useEffect(() => {
     if (id === "new" && editor.recordId)
       navigate("/drafts/" + editor.recordId, { replace: true });
@@ -49,44 +76,62 @@ export default function Editor() {
     setTitles([]);
     setAiError(null);
     setPrevious(null);
-    setPreview(false);
     return () => {
       abort.current?.abort();
       abort.current = null;
     };
   }, [id, JSON.stringify(seed)]);
   useEffect(() => {
-    if (!showImages) return;
+    if (!ready || !showImages) return;
     const controller = new AbortController();
     setImageError(null);
     apiGet<PaginatedResponse<ImageRecord>>(
       "/images?page=" + imagePage + "&limit=12",
       controller.signal,
-      editor.identity,
+      identity,
     )
-      .then(async (data) => {
+      .then((data) => {
+        if (controller.signal.aborted) return;
         setImages(data.items);
         setImageTotal(data.total);
-        const entries = await Promise.all(
-          data.items.map(async (img) => {
-            try {
-              const url = await getImagePreviewUrl(img.id, controller.signal, editor.identity);
-              return [img.id, url] as const;
-            } catch (e) {
-              if (!controller.signal.aborted)
-                setImageError(e instanceof Error ? e.message : "图片预览失败");
-              return [img.id, ""] as const;
-            }
-          }),
-        );
-        if (!controller.signal.aborted)
-          setImageUrls(Object.fromEntries(entries));
       })
       .catch((e) => {
         if (!controller.signal.aborted) setImageError(e.message);
       });
     return () => controller.abort();
-  }, [showImages, imagePage]);
+  }, [ready, showImages, imagePage, identity]);
+  useEffect(() => {
+    const requests = imageRequests.current;
+    setImageUrls({});
+    setImages([]);
+    return () => {
+      for (const controller of requests.values()) controller.abort();
+      requests.clear();
+    };
+  }, [identity, ready]);
+  useEffect(() => {
+    if (!ready || !identity) return;
+    const visibleIds = new Set(doc.image_ids);
+    if (showImages) images.forEach((image) => visibleIds.add(image.id));
+    const requests = imageRequests.current;
+    for (const [imageId, controller] of requests) {
+      if (visibleIds.has(imageId)) continue;
+      controller.abort();
+      requests.delete(imageId);
+      setImageUrls(({ [imageId]: _, ...remaining }) => remaining);
+    }
+    for (const imageId of visibleIds) {
+      if (requests.has(imageId)) continue;
+      const controller = new AbortController();
+      requests.set(imageId, controller);
+      const setPreview = (url: string | null) => {
+        if (!controller.signal.aborted)
+          setImageUrls((urls) => ({ ...urls, [imageId]: url }));
+      };
+      getImagePreviewUrl(imageId, controller.signal, identity)
+        .then(setPreview, () => setPreview(null));
+    }
+  }, [ready, identity, doc.image_ids, images, showImages]);
   const action = async (kind: "titles" | "polish" | "rewrite") => {
     if (abort.current) return;
     if (!doc.content.trim()) {
@@ -175,18 +220,19 @@ export default function Editor() {
     setTitles([]);
   };
   const toggleImage = (imageId: string) =>
-    setDoc({
-      ...doc,
-      image_ids: doc.image_ids.includes(imageId)
-        ? doc.image_ids.filter((i) => i !== imageId)
-        : [...doc.image_ids, imageId],
-    });
+    setDoc((current) =>
+      withDraftImages(current, current.image_ids.includes(imageId)
+        ? current.image_ids.filter((i) => i !== imageId)
+        : [...current.image_ids, imageId]),
+    );
   const moveImage = (index: number, direction: number) => {
-    const ids = [...doc.image_ids];
-    const target = index + direction;
-    if (target < 0 || target >= ids.length) return;
-    [ids[index], ids[target]] = [ids[target], ids[index]];
-    setDoc({ ...doc, image_ids: ids });
+    setDoc((current) => {
+      const ids = [...current.image_ids];
+      const target = index + direction;
+      if (target < 0 || target >= ids.length) return current;
+      [ids[index], ids[target]] = [ids[target], ids[index]];
+      return withDraftImages(current, ids);
+    });
   };
   return (
     <div className="page">
@@ -243,19 +289,13 @@ export default function Editor() {
           style={{ border: 0, padding: 0, minWidth: 0 }}
           disabled={!!editor.recoveryConflict}
         >
-          <div className="row between">
+          <div className="row">
             <span
               className={"badge " + (status === "已保存" ? "green" : "")}
               role="status"
             >
               {status}
             </span>
-            <button
-              className="text-button"
-              onClick={() => setPreview(!preview)}
-            >
-              {preview ? "返回编辑" : "预览笔记"}
-            </button>
           </div>
           <CreatorBrief
             key={id}
@@ -263,60 +303,49 @@ export default function Editor() {
             onChange={setDoc}
             identity={editor.identity}
           />
-          {preview ? (
-            <div className="card">
-              <h3>{doc.title || "未命名笔记"}</h3>
-              <div className="divider" />
-              <p className="note-preview">{doc.content || "写点什么吧…"}</p>
-              <p className="help">
-                已选择 {doc.image_ids.length} 张配图，可在发布准备中预览。
-              </p>
-            </div>
-          ) : (
-            <div className="card stack">
-              <label className="field-label" htmlFor="draft-title">
-                标题
-              </label>
-              <input
-                id="draft-title"
-                className="field"
-                placeholder="给这篇笔记起个标题"
-                value={doc.title}
-                onChange={(e) => setDoc({ ...doc, title: e.target.value })}
-              />
-              <label className="field-label" htmlFor="draft-content">
-                正文
-              </label>
-              <textarea
-                id="draft-content"
-                className="field editor-body"
-                placeholder="开始写作… 或从素材库带入灵感"
-                value={doc.content}
-                onChange={(e) =>
-                  setDoc({
-                    ...doc,
-                    content: e.target.value,
-                    ...(doc.context
-                      ? {
-                          context: {
-                            ...doc.context,
-                            references: doc.context.references.map((r) => ({
-                              ...r,
-                              verified: false,
-                            })),
-                          },
-                        }
-                      : {}),
-                  })
-                }
-              />
-              <p className="help">
-                标题 {Array.from(doc.title).length} 字 · 正文{" "}
-                {Array.from(doc.content).length}{" "}
-                字。内容完整保存，发布前按平台要求检查。
-              </p>
-            </div>
-          )}
+          <div className="card stack">
+            <label className="field-label" htmlFor="draft-title">
+              标题
+            </label>
+            <input
+              id="draft-title"
+              className="field"
+              placeholder="给这篇笔记起个标题"
+              value={doc.title}
+              onChange={(e) => setDoc({ ...doc, title: e.target.value })}
+            />
+            <label className="field-label" htmlFor="draft-content">
+              正文
+            </label>
+            <textarea
+              id="draft-content"
+              className="field editor-body"
+              placeholder="开始写作… 或从素材库带入灵感"
+              value={doc.content}
+              onChange={(e) =>
+                setDoc({
+                  ...doc,
+                  content: e.target.value,
+                  ...(doc.context
+                    ? {
+                        context: {
+                          ...doc.context,
+                          references: doc.context.references.map((r) => ({
+                            ...r,
+                            verified: false,
+                          })),
+                        },
+                      }
+                    : {}),
+                })
+              }
+            />
+            <p className="help">
+              标题 {Array.from(doc.title).length} 字 · 正文{" "}
+              {Array.from(doc.content).length}{" "}
+              字。内容完整保存，发布前按平台要求检查。
+            </p>
+          </div>
           <GroundedWriter
             key={"rag-" + id}
             doc={doc}
@@ -437,38 +466,41 @@ export default function Editor() {
                 {showImages ? "收起图片库" : "选择配图"}
               </button>
             </div>
-            {doc.image_ids.map((imageId, index) => (
-              <div className="row between" key={imageId}>
-                <span className="muted">
-                  配图 {index + 1}
-                  {index === 0 ? " · 封面" : ""}
-                </span>
-                <div className="row">
-                  <button
-                    className="icon-button"
-                    aria-label={"上移配图 " + (index + 1)}
-                    disabled={!index}
-                    onClick={() => moveImage(index, -1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    className="icon-button"
-                    aria-label={"下移配图 " + (index + 1)}
-                    disabled={index === doc.image_ids.length - 1}
-                    onClick={() => moveImage(index, 1)}
-                  >
-                    ↓
-                  </button>
-                  <button
-                    className="text-button"
-                    onClick={() => toggleImage(imageId)}
-                  >
-                    移除
-                  </button>
-                </div>
+            {doc.image_ids.length > 0 && (
+              <div className="stack" role="group" aria-label="已选配图">
+                {doc.image_ids.map((imageId, index) => (
+                  <div className="row between" key={imageId}>
+                    <div className="image-tile draft-image-thumbnail">
+                      <ImageThumbnail src={imageUrls[imageId]} alt={imageNames[imageId] || "已选配图"} />
+                    </div>
+                    <div className="row">
+                      <button
+                        className="icon-button"
+                        aria-label={"上移配图 " + (index + 1)}
+                        disabled={!index}
+                        onClick={() => moveImage(index, -1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        className="icon-button"
+                        aria-label={"下移配图 " + (index + 1)}
+                        disabled={index === doc.image_ids.length - 1}
+                        onClick={() => moveImage(index, 1)}
+                      >
+                        ↓
+                      </button>
+                      <button
+                        className="text-button"
+                        onClick={() => toggleImage(imageId)}
+                      >
+                        移除
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
             {showImages && (
               <>
                 <ErrorNotice error={imageError} />
@@ -486,14 +518,7 @@ export default function Editor() {
                       aria-pressed={doc.image_ids.includes(img.id)}
                       onClick={() => toggleImage(img.id)}
                     >
-                      {imageUrls[img.id] ? (
-                        <img
-                          src={imageUrls[img.id]}
-                          alt={img.original_filename || "配图"}
-                        />
-                      ) : (
-                        <span className="muted">预览加载中</span>
-                      )}
+                      <ImageThumbnail src={imageUrls[img.id]} alt={img.original_filename || "配图"} />
                     </button>
                   ))}
                 </div>
@@ -524,6 +549,10 @@ export default function Editor() {
             title={doc.title}
             content={doc.content}
             imageIds={doc.image_ids}
+            imagePreviews={Object.fromEntries(doc.image_ids.map((imageId) => [
+              imageId,
+              { url: imageUrls[imageId], name: imageNames[imageId] || undefined },
+            ]))}
             value={doc.context?.cards}
             identity={editor.identity}
             onChange={(cards) =>

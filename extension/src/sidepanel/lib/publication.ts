@@ -4,7 +4,12 @@ import type { Draft } from "../../shared/types";
 import { decryptContent, encryptContent } from "./crypto";
 import { parseContext } from "./creator";
 import type { DraftDocument } from "./drafts";
-import { cardSourceSignature } from "./cards";
+import { cardSourceSignature, type CardImagePosition } from "./cards";
+
+export type PublicationSnapshotDocument = DraftDocument & {
+  card_image_position: CardImagePosition;
+  card_template_heading: boolean;
+};
 
 export async function validatePublication(doc: DraftDocument) {
   if (!doc.title.trim() || !doc.content.trim())
@@ -33,11 +38,17 @@ export async function checkSavedVersion(
     throw new Error("草稿已有新版本，当前发布包或预览已过期，请重新加载草稿");
 }
 export function encodePublicationSnapshot(doc: DraftDocument, version: number) {
-  return encryptContent(JSON.stringify({ format: 1, version, document: doc }));
+  return encryptContent(JSON.stringify({
+    format: 1,
+    version,
+    document: doc,
+    card_image_position: "top",
+    card_template_heading: false,
+  }));
 }
 export async function decodePublicationSnapshot(
   post: PublishedPost,
-): Promise<DraftDocument> {
+): Promise<PublicationSnapshotDocument> {
   if (!post.snapshot) throw new Error("这条旧发布记录没有保存内容快照");
   const value = JSON.parse(await decryptContent(post.snapshot));
   const doc = value.document as DraftDocument;
@@ -66,7 +77,11 @@ export async function decodePublicationSnapshot(
       }));
     doc.image_ids = [...post.image_ids];
   }
-  return doc;
+  return {
+    ...doc,
+    card_image_position: value.card_image_position === "top" ? "top" : "bottom",
+    card_template_heading: value.card_template_heading !== false,
+  };
 }
 export function localDateTime(date = new Date()) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)

@@ -22,6 +22,7 @@ import {
   encodePublicationSnapshot,
 } from "../../../src/sidepanel/lib/publication";
 import { emptyContext } from "../../../src/sidepanel/lib/creator";
+import { encryptContent } from "../../../src/sidepanel/lib/crypto";
 import type { PublishedPost } from "../../../src/shared/types";
 
 beforeEach(() => resetChromeMocks());
@@ -49,6 +50,12 @@ it("resolves restored publication images without rewriting its encrypted snapsho
   } as PublishedPost);
   expect(restored.image_ids).toEqual(["deduplicated-image"]);
   expect(restored.context?.cards?.pages[0].image_id).toBe("deduplicated-image");
+  expect(restored.card_image_position).toBe("top");
+  expect(restored.card_template_heading).toBe(false);
+  const legacySnapshot = await encryptContent(JSON.stringify({ format: 1, version: 1, document: doc }));
+  const legacy = await decodePublicationSnapshot({ snapshot: legacySnapshot } as PublishedPost);
+  expect(legacy.card_image_position).toBe("bottom");
+  expect(legacy.card_template_heading).toBe(true);
   expect(doc.image_ids).toEqual(["old-image"]);
 });
 

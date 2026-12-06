@@ -21,6 +21,7 @@ export default function Editor() {
     {};
   const editor = useDraftEditor(id, seed, seedScope);
   const { doc, setDoc, ready, status, error } = editor;
+  const [optimizationMode, setOptimizationMode] = useState<"polish" | "rewrite">("polish");
   const [aiBusy, setAiBusy] = useState("");
   const [suggestion, setSuggestion] = useState("");
   const [titles, setTitles] = useState<string[]>([]);
@@ -42,6 +43,7 @@ export default function Editor() {
   useEffect(() => {
     abort.current?.abort();
     abort.current = null;
+    setOptimizationMode("polish");
     setAiBusy("");
     setSuggestion("");
     setTitles([]);
@@ -85,7 +87,8 @@ export default function Editor() {
       });
     return () => controller.abort();
   }, [showImages, imagePage]);
-  const action = async (kind: string) => {
+  const action = async (kind: "titles" | "polish" | "rewrite") => {
+    if (abort.current) return;
     if (!doc.content.trim()) {
       addToast("请先输入内容", "error");
       return;
@@ -144,7 +147,10 @@ export default function Editor() {
             : "AI 请求失败",
       );
     } finally {
-      if (abort.current === controller) setAiBusy("");
+      if (abort.current === controller) {
+        abort.current = null;
+        setAiBusy("");
+      }
     }
   };
   const apply = (next: DraftDocument) => {
@@ -349,19 +355,22 @@ export default function Editor() {
               >
                 AI 生成标题
               </button>
+              <select
+                className="btn"
+                aria-label="优化幅度"
+                disabled={!!aiBusy}
+                value={optimizationMode}
+                onChange={(e) => setOptimizationMode(e.target.value === "rewrite" ? "rewrite" : "polish")}
+              >
+                <option value="polish">轻度润色</option>
+                <option value="rewrite">小红书改写</option>
+              </select>
               <button
                 className="btn"
                 disabled={!!aiBusy}
-                onClick={() => action("rewrite")}
+                onClick={() => action(optimizationMode)}
               >
-                AI 改写
-              </button>
-              <button
-                className="btn"
-                disabled={!!aiBusy}
-                onClick={() => action("polish")}
-              >
-                AI 润色
+                AI 优化正文
               </button>
             </div>
             {aiBusy && (

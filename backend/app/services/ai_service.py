@@ -1,7 +1,7 @@
 from __future__ import annotations
 import logging
 from typing import AsyncIterator
-from anthropic import AsyncAnthropic
+from anthropic import DEFAULT_MAX_RETRIES, AsyncAnthropic
 from ..config import settings
 
 logger = logging.getLogger(__name__)
@@ -10,15 +10,16 @@ SYSTEM_PROMPTS = {
     "summarize": "你是一个专业的内容摘要助手。请用简洁的中文总结内容，提取3-5个关键要点。适合小红书风格，语言生动有吸引力。",
     "titles": "你是一个小红书爆款标题生成器。请根据内容生成吸引眼球的标题（20字以内），使用emoji，语气活泼。",
     "rewrite": "你是一个小红书内容创作助手。请用小红书风格改写内容：短段落、加emoji、口语化、有互动感。保持原意但让表达更生动。",
-    "polish": "你是一个文字润色专家。请润色以下内容，使其更流畅优美，同时保持小红书风格：简洁、有节奏感、适当使用emoji。",
+    "polish": "请轻度润色以下正文，改善措辞、流畅度和节奏，保留原有观点、事实、语气和段落结构。只输出润色后的正文。",
     "outline": "你是一个内容策划专家。请根据提供的素材，生成一个结构化的小红书文章大纲。每个章节包含标题和要点。",
 }
 
 class AIService:
-    def __init__(self):
+    def __init__(self, *, max_retries: int = DEFAULT_MAX_RETRIES):
         self.client = AsyncAnthropic(
             api_key=settings.anthropic_api_key,
             base_url=settings.anthropic_base_url,
+            max_retries=max_retries,
         )
         self.model = settings.ai_model_default
         logger.info(f"AI Service initialized: model={self.model}, base_url={settings.anthropic_base_url}")

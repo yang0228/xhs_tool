@@ -217,7 +217,7 @@ it("does not carry an AI undo document from one draft into another", async () =>
     </MemoryRouter>,
   );
   await screen.findByDisplayValue("A original");
-  fireEvent.click(screen.getByRole("button", { name: "AI 润色" }));
+  fireEvent.click(screen.getByRole("button", { name: "AI 优化正文" }));
   await screen.findByText("A polished");
   fireEvent.click(screen.getByRole("button", { name: "采用建议" }));
   expect(

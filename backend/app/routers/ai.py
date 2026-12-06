@@ -28,7 +28,7 @@ async def generate_titles(body: GenerateTitlesRequest, user: User = Depends(get_
 
 @router.post("/rewrite")
 async def rewrite(body: RewriteRequest, user: User = Depends(get_current_user)):
-    service = AIService()
+    service = AIService(max_retries=0)
     async def event_stream():
         async for chunk in service.rewrite_stream(body.content, body.style, body.instruction):
             data = json.dumps({"chunk": chunk})
@@ -38,7 +38,7 @@ async def rewrite(body: RewriteRequest, user: User = Depends(get_current_user)):
 
 @router.post("/polish", response_model=PolishResponse)
 async def polish(body: PolishRequest, user: User = Depends(get_current_user)):
-    service = AIService()
+    service = AIService(max_retries=0)
     polished = await service.polish(body.content)
     return PolishResponse(polished=polished)
 

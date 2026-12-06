@@ -29,7 +29,8 @@ test("creates, reopens, edits, adopts AI and prepares a publication", async ({
   await expect(page.getByLabel("正文", { exact: true })).toHaveValue(
     "把散步时看到的风景和想法记录下来。",
   );
-  await page.getByRole("button", { name: "AI 润色" }).click();
+  await expect(page.getByRole("combobox", { name: "优化幅度" })).toHaveValue("polish");
+  await page.getByRole("button", { name: "AI 优化正文" }).click();
   await expect(
     page.getByText("打磨后的文字，仍然保留真实体验。"),
   ).toBeVisible();

@@ -30,6 +30,8 @@ beforeEach(async () => {
       const body = init?.body ? JSON.parse(String(init.body)) : {};
       if (path === "/api/ai/polish")
         return Response.json({ polished: "经过润色的新正文" });
+      if (path === "/api/ai/rewrite")
+        return new Response('data: {"chunk":"适合小红书的新正文"}\n\ndata: [DONE]\n\n');
       if (path === "/api/images")
         return Response.json({ items: [], total: 0, page: 1 });
       if (path === "/api/drafts" && init?.method === "POST") {
@@ -172,15 +174,29 @@ describe("draft editing workflow", () => {
       }),
     ).toBe("更新后的正文");
   });
-  it("keeps AI suggestions separate until explicitly applied and supports undo", async () => {
+  it.each([
+    { mode: "polish", suggestion: "经过润色的新正文" },
+    { mode: "rewrite", suggestion: "适合小红书的新正文" },
+  ])("optimizes once in $mode mode and applies the preview only on request", async ({ mode, suggestion }) => {
     const id = await seed();
     mount(id);
     await screen.findByDisplayValue("原始正文");
-    fireEvent.click(screen.getByRole("button", { name: "AI 润色" }));
-    await screen.findByText("经过润色的新正文");
+    const picker = screen.getByRole("combobox", { name: "优化幅度" });
+    expect(picker).toHaveDisplayValue("轻度润色");
+    if (mode === "rewrite") {
+      fireEvent.change(picker, { target: { value: "rewrite" } });
+      expect(picker).toHaveDisplayValue("小红书改写");
+    }
+    const aiRequests = () => vi.mocked(fetch).mock.calls
+      .map(([url]) => new URL(String(url)).pathname)
+      .filter((path) => path.startsWith("/api/ai/"));
+    expect(aiRequests()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "AI 优化正文" }));
+    await screen.findByText(suggestion);
+    expect(aiRequests()).toEqual([`/api/ai/${mode}`]);
     expect(screen.getByLabelText("正文")).toHaveValue("原始正文");
     fireEvent.click(screen.getByRole("button", { name: "采用建议" }));
-    expect(screen.getByLabelText("正文")).toHaveValue("经过润色的新正文");
+    expect(screen.getByLabelText("正文")).toHaveValue(suggestion);
     fireEvent.click(screen.getByRole("button", { name: "撤销 AI 修改" }));
     expect(screen.getByLabelText("正文")).toHaveValue("原始正文");
   });
